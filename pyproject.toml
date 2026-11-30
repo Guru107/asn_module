@@ -9,8 +9,12 @@ readme = "README.md"
 dynamic = ["version"]
 dependencies = [
     "python-barcode>=0.15.1",
-    # "frappe~=16.0.0" # Installed and managed by bench.
 ]
+
+# Frappe and ERPNext are installed by bench, not pip.
+[tool.bench.frappe-dependencies]
+frappe = ">=15.0.0,<17.0.0"
+erpnext = ">=15.0.0,<17.0.0"
 
 [build-system]
 requires = ["flit_core >=3.4,<4"]
