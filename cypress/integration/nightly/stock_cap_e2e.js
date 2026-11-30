@@ -45,23 +45,17 @@ context("ASN stock cap", { testIsolation: false }, () => {
 			.click({ force: true });
 	};
 
+	const toolbarButtonText = (el) =>
+		Cypress.$(el).clone().find(".es-button__loading-label").remove().end().text().trim();
+
+	// Retrying query chain: after Save the toolbar re-renders, and Submit appears a beat later.
 	const clickPrimaryAction = (label) => {
-		cy.get("body").then(($body) => {
-			const toolbarButtonText = (el) =>
-				Cypress.$(el)
-					.clone()
-					.find(".es-button__loading-label")
-					.remove()
-					.end()
-					.text()
-					.trim();
-			const $match = $body
-				.find(".page-head button:visible, .standard-actions button:visible")
-				.not(".btn-modal-close")
-				.filter((_, el) => toolbarButtonText(el) === label);
-			expect($match.length, `toolbar action ${label}`).to.be.greaterThan(0);
-			cy.wrap($match.first()).click({ force: true });
-		});
+		cy.get(".page-head button:visible, .standard-actions button:visible", { timeout: 20000 })
+			.not(".btn-modal-close")
+			.filter((_, el) => toolbarButtonText(el) === label)
+			.should("have.length.greaterThan", 0)
+			.first()
+			.click({ force: true });
 	};
 
 	const fillItemQty = (qty) => {
@@ -152,7 +146,6 @@ context("ASN stock cap", { testIsolation: false }, () => {
 		cy.intercept("POST", "**/api/method/frappe.desk.form.save.savedocs").as("saveDoc");
 		clickPrimaryAction("Save");
 		cy.wait("@saveDoc");
-		cy.get(".page-head", { timeout: 20000 }).should("exist");
 		clickPrimaryAction("Submit");
 		clickVisibleModalYes();
 		expectSubmittedDoc();
