@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.1.1] - 2026-11-30
+
+### Fixed
+
+- `pyproject.toml` declares the supported Frappe and ERPNext versions (v15 and v16) for bench.
+
 ## [1.1.0] - 2026-11-24
 
 ### Added
@@ -61,6 +67,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Scan actions: QR and 16-character plain scan codes dispatch role-gated actions and write a Scan Log. Scanning a used code reopens the document it created.
 - Scan handlers for Purchase Receipt, Quality Inspection, stock transfer, purchase return, and subcontracting dispatch and receipt.
 
-[Unreleased]: https://github.com/Guru107/asn_module/compare/v1.1.0...HEAD
+[Unreleased]: https://github.com/Guru107/asn_module/compare/v1.1.1...HEAD
+[1.1.1]: https://github.com/Guru107/asn_module/compare/v1.1.0...v1.1.1
 [1.1.0]: https://github.com/Guru107/asn_module/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/Guru107/asn_module/releases/tag/v1.0.0
