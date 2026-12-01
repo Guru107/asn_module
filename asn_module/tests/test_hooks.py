@@ -8,6 +8,8 @@ import asn_module.hooks as hooks
 import asn_module.setup as setup_module
 from asn_module.tests.compat import IntegrationTestCase
 
+APP_DIR = Path(__file__).resolve().parents[1]
+
 
 class TestHooks(IntegrationTestCase):
 	def test_app_include_js_registers_hashed_desk_bundle(self):
@@ -15,7 +17,7 @@ class TestHooks(IntegrationTestCase):
 		self.assertEqual(hooks.app_include_js, "asn_module.bundle.js")
 
 	def test_bundle_entry_points_import_their_sources_in_load_order(self):
-		public_js_dir = Path(__file__).resolve().parents[1] / "public" / "js"
+		public_js_dir = APP_DIR / "public" / "js"
 
 		desk = (public_js_dir / "asn_module.bundle.js").read_text()
 		order = [desk.index(f'"./{name}"') for name in ("scan_utils.js", "scan_dialog.js", "asn_module.js")]
@@ -23,10 +25,9 @@ class TestHooks(IntegrationTestCase):
 		self.assertIn('"./asn_portal.js"', (public_js_dir / "asn_portal.bundle.js").read_text())
 
 	def test_portal_templates_load_hashed_portal_bundle(self):
-		app_dir = Path(__file__).resolve().parents[1]
 		for template in (
-			app_dir / "templates" / "pages" / "asn.html",
-			app_dir / "asn_module" / "doctype" / "asn" / "templates" / "asn.html",
+			APP_DIR / "templates" / "pages" / "asn.html",
+			APP_DIR / "asn_module" / "doctype" / "asn" / "templates" / "asn.html",
 		):
 			html = template.read_text()
 			self.assertIn('include_script("asn_portal.bundle.js")', html, template)
