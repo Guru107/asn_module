@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.1.2] - 2026-12-03
+
 ### Fixed
 
 - Desk scan scripts and supplier portal scripts now load as hashed Frappe bundles, so browsers pick up new code after each deploy without a hard refresh. Users must reload once after this release ships.
