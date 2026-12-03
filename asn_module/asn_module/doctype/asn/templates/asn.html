@@ -297,7 +297,7 @@
 	</div>
 </div>
 {% if can_submit_portal or can_cancel_portal or can_delete_portal %}
-<script src="/assets/asn_module/js/asn_portal.js"></script>
+{{ include_script("asn_portal.bundle.js") }}
 {% endif %}
 {% if can_submit_portal %}
 <script>

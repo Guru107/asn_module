@@ -8,24 +8,30 @@ import asn_module.hooks as hooks
 import asn_module.setup as setup_module
 from asn_module.tests.compat import IntegrationTestCase
 
+APP_DIR = Path(__file__).resolve().parents[1]
+
 
 class TestHooks(IntegrationTestCase):
-	def test_app_include_js_registers_global_scan_assets(self):
-		self.assertEqual(
-			hooks.app_include_js,
-			[
-				"/assets/asn_module/js/scan_utils.js",
-				"/assets/asn_module/js/scan_dialog.js",
-				"/assets/asn_module/js/asn_module.js",
-			],
-		)
+	def test_app_include_js_registers_hashed_desk_bundle(self):
+		# A bare *.bundle.js name makes bundled_asset() emit a content-hashed URL per build.
+		self.assertEqual(hooks.app_include_js, "asn_module.bundle.js")
 
-	def test_global_scan_asset_files_exist(self):
-		public_js_dir = Path(__file__).resolve().parents[1] / "public" / "js"
+	def test_bundle_entry_points_import_their_sources_in_load_order(self):
+		public_js_dir = APP_DIR / "public" / "js"
 
-		self.assertTrue((public_js_dir / "scan_utils.js").exists())
-		self.assertTrue((public_js_dir / "scan_dialog.js").exists())
-		self.assertTrue((public_js_dir / "asn_module.js").exists())
+		desk = (public_js_dir / "asn_module.bundle.js").read_text()
+		order = [desk.index(f'"./{name}"') for name in ("scan_utils.js", "scan_dialog.js", "asn_module.js")]
+		self.assertEqual(order, sorted(order))
+		self.assertIn('"./asn_portal.js"', (public_js_dir / "asn_portal.bundle.js").read_text())
+
+	def test_portal_templates_load_hashed_portal_bundle(self):
+		for template in (
+			APP_DIR / "templates" / "pages" / "asn.html",
+			APP_DIR / "asn_module" / "doctype" / "asn" / "templates" / "asn.html",
+		):
+			html = template.read_text()
+			self.assertIn('include_script("asn_portal.bundle.js")', html, template)
+			self.assertNotIn("/assets/asn_module/js/", html, template)
 
 	@patch("asn_module.setup.setup_pi_fields")
 	@patch("asn_module.setup.setup_scr_fields")

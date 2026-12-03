@@ -34,7 +34,7 @@
 		</div>
 	</div>
 </div>
-<script src="/assets/asn_module/js/asn_portal.js"></script>
+{{ include_script("asn_portal.bundle.js") }}
 <script>
 (() => {
 	const csrf = {{ frappe.session.csrf_token | tojson }};
