@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.1.2] - 2026-12-03
+
 ### Fixed
 
 - Desk scan scripts and supplier portal scripts now load as hashed Frappe bundles, so browsers pick up new code after each deploy without a hard refresh. Users must reload once after this release ships.
@@ -71,7 +73,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Scan actions: QR and 16-character plain scan codes dispatch role-gated actions and write a Scan Log. Scanning a used code reopens the document it created.
 - Scan handlers for Purchase Receipt, Quality Inspection, stock transfer, purchase return, and subcontracting dispatch and receipt.
 
-[Unreleased]: https://github.com/Guru107/asn_module/compare/v1.1.1...HEAD
+[Unreleased]: https://github.com/Guru107/asn_module/compare/v1.1.2...HEAD
+[1.1.2]: https://github.com/Guru107/asn_module/compare/v1.1.1...v1.1.2
 [1.1.1]: https://github.com/Guru107/asn_module/compare/v1.1.0...v1.1.1
 [1.1.0]: https://github.com/Guru107/asn_module/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/Guru107/asn_module/releases/tag/v1.0.0
