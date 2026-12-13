@@ -24,6 +24,7 @@ from asn_module.handlers.purchase_invoice import create_from_purchase_receipt
 from asn_module.handlers.purchase_receipt import (
 	ASN_GATE_PASS_SCAN_ACTION,
 	_apply_gate_pass_qty_to_subcontracting_receipt,
+	_apply_gate_pass_refs_to_subcontracting_receipt,
 	_apply_shipped_qty_to_subcontracting_receipt,
 	_get_single_purchase_order,
 	_reopen_uncancelled_gate_pass,
@@ -1592,6 +1593,34 @@ class TestMaterialGatePassScan(IntegrationTestCase):
 		self.assertEqual(flt(receipt.items[0].qty), 2)
 		assert_receipt_carries_the_asn_references(self, receipt, asn)
 
+	def test_create_on_a_job_gate_pass_fills_the_receipt_gate_pass_reference_and_invoice(self):
+		_ensure_subcontracting_receipt_gate_pass_fields()
+		with with_gate_pass_mode(True):
+			with integration_user_context(), patch_subcontracting_incoming_rate(5):
+				_order, asn = self._submitted_job_asn(shipped_qty=1)
+				code = get_or_create_scan_code(ASN_GATE_PASS_SCAN_ACTION, "ASN", asn.name)
+				gate_pass_name = dispatch(code=code, device_info="job-gate-pass-refs")["name"]
+				frappe.db.set_value(
+					"Gate Pass",
+					gate_pass_name,
+					{
+						"invoice_number": "INV-9",
+						"invoice_date": "2026-12-13",
+						"challan_number": "CH-9",
+						"challan_date": "2026-12-14",
+						"docstatus": 1,
+					},
+					update_modified=False,
+				)
+				created = create_receipt_from_gate_pass(gate_pass_name)
+
+		receipt = frappe.get_doc("Subcontracting Receipt", created["name"])
+		self.assertEqual(receipt.custom_gate_pass_reference, gate_pass_name)
+		self.assertEqual(receipt.custom_invoice_number, "INV-9")
+		self.assertEqual(str(receipt.custom_invoice_date), "2026-12-13")
+		self.assertEqual(receipt.custom_challan_number, "CH-9")
+		self.assertEqual(str(receipt.custom_challan_date), "2026-12-14")
+
 	def test_create_after_the_subcontracting_receipt_is_submitted_is_refused(self):
 		with with_gate_pass_mode(True):
 			with integration_user_context(), patch_subcontracting_incoming_rate(5):
@@ -1707,7 +1736,47 @@ class TestMaterialGatePassScan(IntegrationTestCase):
 		self.assertFalse(gate_pass.vehicle_number)
 
 
+def _ensure_subcontracting_receipt_gate_pass_fields() -> None:
+	"""Create the site-level Subcontracting Receipt fields the Gate Pass refs fill, where a site lacks them."""
+	meta = frappe.get_meta("Subcontracting Receipt")
+	wanted = {
+		"custom_gate_pass_reference": ("Link", "Gate Pass"),
+		"custom_invoice_number": ("Data", None),
+		"custom_invoice_date": ("Date", None),
+		"custom_challan_number": ("Data", None),
+		"custom_challan_date": ("Date", None),
+	}
+	missing = [
+		{"fieldname": name, "fieldtype": fieldtype, "options": options, "label": name.replace("_", " ")}
+		for name, (fieldtype, options) in wanted.items()
+		if not meta.has_field(name)
+	]
+	if missing:
+		create_custom_fields({"Subcontracting Receipt": missing})
+		frappe.clear_cache(doctype="Subcontracting Receipt")
+
+
 class TestReceiptHelpers(IntegrationTestCase):
+	def test_gate_pass_refs_fill_the_subcontracting_receipt_link_invoice_and_challan(self):
+		gate_pass = SimpleNamespace(
+			name="26-27/35775",
+			invoice_number="006",
+			invoice_date="2026-12-13",
+			challan_number="007",
+			challan_date="2026-12-14",
+		)
+		receipt = frappe.new_doc("Subcontracting Receipt")
+		receipt.meta = SimpleNamespace(has_field=lambda _name: True)
+
+		changed = _apply_gate_pass_refs_to_subcontracting_receipt(receipt, gate_pass)
+
+		self.assertTrue(changed)
+		self.assertEqual(receipt.custom_gate_pass_reference, "26-27/35775")
+		self.assertEqual(receipt.custom_invoice_number, "006")
+		self.assertEqual(str(receipt.custom_invoice_date), "2026-12-13")
+		self.assertEqual(receipt.custom_challan_number, "007")
+		self.assertEqual(str(receipt.custom_challan_date), "2026-12-14")
+
 	def test_shipped_qty_skips_a_receipt_line_that_is_not_on_the_notice(self):
 		asn = SimpleNamespace(
 			items=[
