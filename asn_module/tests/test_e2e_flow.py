@@ -86,7 +86,6 @@ class TestEndToEndFlow(IntegrationTestCase):
 			pr = frappe.get_doc("Purchase Receipt", pr_result["name"])
 			pr.items[0].qty = 8
 			pr.items[0].received_qty = 8
-			warehouse = purchase_order.items[0].warehouse
 			for row in pr.items:
 				row.warehouse = warehouse
 			pr.save(ignore_permissions=True)
