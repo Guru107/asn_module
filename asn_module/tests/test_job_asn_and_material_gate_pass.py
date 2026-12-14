@@ -1378,6 +1378,56 @@ class TestMaterialGatePassScan(IntegrationTestCase):
 			f"Gate Pass rows 1 and 2 are both on ASN Item {first_row.asn_item}", str(raised.exception)
 		)
 
+	def _assert_submit_refused(self, gate_pass: Document, message: str) -> None:
+		# run_method, not submit(): CI's stand-in Gate Pass is not submittable.
+		with self.assertRaises(frappe.ValidationError) as raised:
+			gate_pass.run_method("before_submit")
+		self.assertIn(message, str(raised.exception))
+
+	def test_a_material_gate_pass_must_match_its_asn_to_be_submitted(self):
+		with with_gate_pass_mode(True), integration_user_context():
+			_asn, name = self._submitted_gate_pass_for_two_lines_on_one_order_line(submit=False)
+			frappe.get_doc("Gate Pass", name).run_method("before_submit")
+
+			with self.subTest("short qty saves but is not submitted"):
+				gate_pass = frappe.get_doc("Gate Pass", name)
+				gate_pass.items[1].receive_qty = 5
+				gate_pass.run_method("validate")
+				self._assert_submit_refused(gate_pass, "has qty 5.0, the ASN has 6.0")
+			with self.subTest("missing line"):
+				gate_pass = frappe.get_doc("Gate Pass", name)
+				gate_pass.items.pop(0)
+				self._assert_submit_refused(gate_pass, "ASN row 1:")
+			with self.subTest("line not on the ASN"):
+				gate_pass = frappe.get_doc("Gate Pass", name)
+				extra = gate_pass.items[1].as_dict(no_default_fields=True)
+				gate_pass.append("items", {**extra, "asn_item": None})
+				self._assert_submit_refused(gate_pass, "Row 3:")
+			with self.subTest("no ASN"):
+				gate_pass = frappe.get_doc("Gate Pass", name)
+				gate_pass.asn = None
+				gate_pass.items.pop(0)
+				gate_pass.run_method("before_submit")
+
+	def test_a_job_gate_pass_must_match_its_asn_to_be_submitted(self):
+		with with_gate_pass_mode(True), integration_user_context(), patch_subcontracting_incoming_rate(5):
+			_order, asn = self._submitted_job_asn()
+			name = create_gate_pass_from_asn("ASN", asn.name, {})["name"]
+			frappe.get_doc("Gate Pass", name).run_method("before_submit")
+
+			with self.subTest("qty"):
+				gate_pass = frappe.get_doc("Gate Pass", name)
+				gate_pass.item[0].qty = 2
+				self._assert_submit_refused(gate_pass, "has qty 2.0, the ASN has 1.0")
+			with self.subTest("missing line"):
+				gate_pass = frappe.get_doc("Gate Pass", name)
+				gate_pass.item = []
+				self._assert_submit_refused(gate_pass, "ASN row 1:")
+			with self.subTest("repeated line"):
+				gate_pass = frappe.get_doc("Gate Pass", name)
+				gate_pass.append("item", gate_pass.item[0].as_dict(no_default_fields=True))
+				self._assert_submit_refused(gate_pass, "Row 2:")
+
 	def test_a_row_added_at_the_gate_is_refused_only_when_the_asn_lines_are_full(self):
 		# Row 2 receives 6 (its line full) or 5 (room for the extra 1 at the gate).
 		for second_row_qty, expected in ((6, None), (5, [4, 6])):

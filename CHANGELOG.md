@@ -14,6 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - A Purchase Receipt made from a Job ASN's Subcontracting Receipt links back to the ASN. A Purchase Invoice made by scanning that receipt does too, and takes the ASN's supplier invoice number and date.
+- A Gate Pass linked to an ASN can be submitted only when its lines and quantities are exactly the ASN's. Record a shortage on the receipt instead of the Gate Pass.
 
 ### Removed
 

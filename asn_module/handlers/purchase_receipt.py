@@ -607,6 +607,55 @@ def refuse_repeated_asn_item(doc, method=None) -> None:
 		row_idx_by_asn_item[asn_item] = row.idx
 
 
+def refuse_gate_pass_that_differs_from_asn(doc, method=None) -> None:
+	"""Refuse to submit a Gate Pass whose lines or quantities are not exactly its ASN's.
+
+	A Material row names its ASN line in ``asn_item``; a Job row names the Subcontracting
+	Order line, which an ASN carries once.
+	"""
+	del method
+	if not doc.get("asn"):
+		return
+	asn_lines = {
+		line.subcontracting_order_item or line.name: line
+		for line in frappe.get_all(
+			"ASN Item",
+			filters={"parent": doc.asn, "parenttype": "ASN"},
+			fields=["name", "idx", "item_code", "qty", "subcontracting_order_item"],
+			order_by="idx",
+		)
+	}
+	problems = []
+	for row in (doc.get("items") or []) + (doc.get("item") or []):
+		order_line = row.get("subcontracting_order_item")
+		asn_line = asn_lines.pop(order_line or row.get("asn_item"), None)
+		if not asn_line:
+			problems.append(
+				_("Row {0}: {1} is not on the ASN, or repeats a row above. Remove it.").format(
+					row.idx, row.item_code
+				)
+			)
+			continue
+		qty = flt(row.qty) if order_line else gate_pass_receive_qty(row)
+		if flt_qty(qty - flt(asn_line.qty)):
+			problems.append(
+				_("Row {0}: {1} has qty {2}, the ASN has {3}.").format(
+					row.idx, row.item_code, qty, flt(asn_line.qty)
+				)
+			)
+	for asn_line in asn_lines.values():
+		problems.append(
+			_("ASN row {0}: {1}, qty {2}, is missing.").format(
+				asn_line.idx, asn_line.item_code, flt(asn_line.qty)
+			)
+		)
+	if problems:
+		frappe.throw(
+			"<br>".join([_("This Gate Pass must match ASN {0}.").format(doc.asn), *problems]),
+			title=_("Gate Pass Differs From Its ASN"),
+		)
+
+
 def on_gate_pass_cancel(doc, method=None):
 	"""Void the Gate Pass's scan code so a cancelled pass cannot be scanned."""
 	del method

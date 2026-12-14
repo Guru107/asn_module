@@ -349,7 +349,9 @@ As System Manager turn **ASN Settings > Gate Pass Mode** on.
 | 7-8a | As `accounts.user@test`, scan the Gate Pass code | Refused: Gate Pass codes need Stock User or Stock Manager | |
 | 7-9 | Submit **ASN-GP2** on **PO-5**. Scan it, submit the Gate Pass, then cancel the Gate Pass. Scan the Gate Pass code | "This scan code is not valid for scanning." (title "Scan not allowed") | |
 | 7-10 | Scan ASN-GP2 again | "Gate Pass <new GP> created from ASN ASN-GP2": the cancelled one is ignored | |
-| 7-11 | On the 7-10 draft, set ITEM-B Receive Qty to 0. Submit, scan its code, submit the receipt | The receipt has no ITEM-B row. ASN-GP2 **Closed**, ITEM-B Discrepancy Qty 10 | |
+| 7-11 | On the 7-10 draft, set ITEM-B Receive Qty to 0, save, then Submit | It saves. Submit is refused: "This Gate Pass must match ASN ASN-GP2." and "Row 2: ITEM-B has qty 0.0, the ASN has 10.0." (title "Gate Pass Differs From Its ASN") | |
+| 7-11a | Delete the ITEM-B row, save, then Submit | Refused: "ASN row 2: ITEM-B, qty 10.0, is missing." | |
+| 7-11b | Cancel is not offered on a draft, so delete this Gate Pass and scan ASN-GP2 again. Submit the new one, scan its code, delete the ITEM-B row on the draft receipt, submit the receipt | Gate Pass submitted. ASN-GP2 **Closed**, ITEM-B Discrepancy Qty 10: a shortage is recorded on the receipt | |
 | 7-12 | With mode on, submit **ASN-GP3** on **PO-6** and scan it (draft Gate Pass). Turn mode **off** and scan ASN-GP3 | "Purchase Receipt <PR> created from ASN ASN-GP3", built from the shipped qty. The draft Gate Pass is left as it is | |
 | 7-12a | Turn mode back on and scan ASN-GP3 | "Existing draft Purchase Receipt <PR> opened": no Gate Pass is used while a draft receipt exists | |
 | 7-13 | Submit **ASN-GP4** on **PO-7** and scan it. Submit the Gate Pass, but instead of scanning its code use **Create > Purchase Receipt** on the Gate Pass. Save the receipt | The receipt opens unsaved with the Receive Qty. On save its **ASN** field is set to ASN-GP4 (stamped from the Gate Pass). Submit: ASN-GP4 **Received** | |
@@ -397,6 +399,7 @@ Needs S-3 and **SCO-2** with its raw material sent to the supplier (Send to Subc
 |---|-------|----------|--------|
 | 8-15 | Turn Gate Pass Mode on. On the portal, Supplier A submits a Job ASN on SCO-2 (**ASN-J2**). Scan it | "Gate Pass <GP> created from ASN ASN-J2". Draft Gate Pass: Entry Type Gate In, Gate Pass Type Job, Document Reference Subcontracting Order, Reference Number SCO-2, Company, Supplier A, vehicle, Invoice No/Date and Challan No/Date = the supplier invoice, ASN = ASN-J2. Lines are in the **Items** table (fieldname `item`), not **Purchase Order Items**: FG-JOB, Subcontracting Order Item, Qty = Shipped Qty (Pending Qty is hidden). Get Items is hidden and rows cannot be added | |
 | 8-15a | Scan ASN-J2 again | "Existing Gate Pass <GP> opened" | |
+| 8-15b | On that draft, change the line's Qty and Submit. Then put the Qty back | Refused: "Row 1: FG-JOB has qty <new>, the ASN has <Shipped Qty>." | |
 | 8-16 | Fill any fields your site's Gate Pass marks mandatory, submit it, scan its code | "Subcontracting Receipt <SCR> created from ASN ASN-J2" (names the ASN). Qty from the Gate Pass line, ASN = ASN-J2 | |
 | 8-16a | Scan the Gate Pass code again | "Existing Subcontracting Receipt <SCR> opened" | |
 | 8-17 | Submit the Subcontracting Receipt, then scan the Gate Pass code | ASN-J2 **Received**. The scan creates nothing new: it opens the submitted receipt with "Existing Subcontracting Receipt <name> opened" | |
