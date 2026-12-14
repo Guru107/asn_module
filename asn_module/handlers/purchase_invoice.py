@@ -50,8 +50,8 @@ def create_from_purchase_receipt(source_doctype: str, source_name: str, payload:
 def stamp_asn_from_purchase_receipt(doc, method=None) -> None:
 	"""Link the invoice to the ASN of the receipt it bills and fill the supplier invoice.
 
-	Runs before_validate, not before_insert: receipt rows can be added to a saved draft. A
-	supplier invoice number already on the invoice is kept.
+	Runs before_validate, not before_insert: receipt rows can be added to or swapped on a
+	saved draft. A number someone typed is kept; the previous ASN's number is not.
 	"""
 	del method
 	if cint(doc.get("is_return")):
@@ -68,8 +68,6 @@ def stamp_asn_from_purchase_receipt(doc, method=None) -> None:
 			)
 		)
 	)
-	if not asns:
-		return
 	if len(asns) > 1:
 		frappe.throw(
 			_(
@@ -78,11 +76,20 @@ def stamp_asn_from_purchase_receipt(doc, method=None) -> None:
 			title=_("More Than One ASN"),
 		)
 
-	doc.asn = asns[0]
-	if not doc.bill_no:
-		doc.bill_no, doc.bill_date = frappe.db.get_value(
-			"ASN", doc.asn, ["supplier_invoice_no", "supplier_invoice_date"]
-		)
+	asn = asns[0] if asns else None
+	if doc.asn and doc.asn != asn:
+		if doc.bill_no == frappe.db.get_value("ASN", doc.asn, "supplier_invoice_no"):
+			doc.bill_no = doc.bill_date = None
+	doc.asn = asn
+	if not asn:
+		return
+
+	invoice_no, invoice_date = frappe.db.get_value(
+		"ASN", asn, ["supplier_invoice_no", "supplier_invoice_date"]
+	)
+	doc.bill_no = doc.bill_no or invoice_no
+	if doc.bill_no == invoice_no:
+		doc.bill_date = doc.bill_date or invoice_date
 
 
 def on_purchase_invoice_before_submit(doc, method=None):
