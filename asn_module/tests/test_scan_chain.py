@@ -20,17 +20,17 @@ from asn_module.asn_module.doctype.asn.test_asn import (
 	create_purchase_order,
 	make_test_asn,
 )
+from asn_module.handlers.purchase_invoice import create_from_purchase_receipt
 from asn_module.handlers.purchase_receipt import (
 	ASN_GATE_PASS_SCAN_ACTION,
 	GATE_PASS_RECEIPT_ACTION,
+	_pair_unmapped_rows,
 	on_gate_pass_cancel,
 	on_gate_pass_submit,
 )
 from asn_module.handlers.subcontracting import (
 	SUBCONTRACTING_RECEIPT_PR_ACTION,
 	create_receipt_from_subcontracting_receipt,
-	on_subcontracting_dispatch_submit,
-	on_subcontracting_order_submit,
 	on_subcontracting_receipt_cancel,
 	on_subcontracting_receipt_submit,
 )
@@ -41,7 +41,7 @@ from asn_module.handlers.tests.test_subcontracting import (
 from asn_module.handlers.utils import fill_custom_fiscal_year
 from asn_module.qr_engine.dispatch import dispatch
 from asn_module.qr_engine.scan_codes import get_or_create_scan_code
-from asn_module.setup_actions import get_action
+from asn_module.setup_actions import ACTIONS, get_action
 from asn_module.templates.pages.asn_new_services import create_job_asn_for_supplier
 from asn_module.tests.compat import IntegrationTestCase
 from asn_module.tests.integration.fixtures import (
@@ -135,8 +135,6 @@ class TestScanChainWiring(IntegrationTestCase):
 			("Gate Pass", "asn"),
 			("Purchase Receipt", "asn_items"),
 			("Subcontracting Receipt", "asn"),
-			("Subcontracting Order", "supplier"),
-			("Stock Entry", "subcontracting_order"),
 		):
 			meta = frappe.get_meta(doctype)
 			field = meta.get_field("scan_code")
@@ -145,7 +143,12 @@ class TestScanChainWiring(IntegrationTestCase):
 			self.assertTrue(field.no_copy, "a duplicate must not inherit another document's code")
 			fieldnames = [df.fieldname for df in meta.fields]
 			self.assertEqual(fieldnames.index("scan_code"), fieldnames.index(after) + 1)
-		self.assertIsNone(frappe.get_meta("Purchase Invoice").get_field("scan_code"))
+		for doctype in ("Purchase Invoice", "Subcontracting Order", "Stock Entry"):
+			self.assertIsNone(frappe.get_meta(doctype).get_field("scan_code"), doctype)
+
+	def test_goods_going_out_to_a_subcontractor_have_no_scan_action(self):
+		sources = {action["source_doctype"] for action in ACTIONS.values()}
+		self.assertEqual(sources, {"ASN", "Gate Pass", "Purchase Receipt", "Subcontracting Receipt"})
 
 	def test_doc_events_wire_the_chain_handlers(self):
 		events = frappe.get_hooks("doc_events")
@@ -168,14 +171,6 @@ class TestScanChainWiring(IntegrationTestCase):
 		self.assertIn(
 			"asn_module.handlers.purchase_receipt.on_purchase_receipt_cancel",
 			events["Purchase Receipt"]["on_cancel"],
-		)
-		self.assertIn(
-			"asn_module.handlers.subcontracting.on_subcontracting_order_cancel",
-			events["Subcontracting Order"]["on_cancel"],
-		)
-		self.assertIn(
-			"asn_module.handlers.subcontracting.on_subcontracting_dispatch_cancel",
-			events["Stock Entry"]["on_cancel"],
 		)
 
 
@@ -385,6 +380,9 @@ class TestSubcontractingReceiptScanChain(IntegrationTestCase):
 		self.assertTrue(code)
 		self.assertEqual(frappe.db.get_value("Subcontracting Receipt", scr.name, "scan_code"), code)
 		self.assertEqual(_attached_file_names("Subcontracting Receipt", scr.name), [])
+		_assert_print_draws_barcode(
+			self, "Subcontracting Receipt", scr.name, "Subcontracting Receipt Scan Code", code
+		)
 
 	def test_a_return_subcontracting_receipt_stores_no_code(self):
 		with patch_subcontracting_incoming_rate(5):
@@ -414,6 +412,56 @@ class TestSubcontractingReceiptScanChain(IntegrationTestCase):
 			frappe.db.count("Purchase Receipt", {"subcontracting_receipt": scr.name, "docstatus": 0}),
 			1,
 		)
+
+	def test_the_job_asn_reaches_the_purchase_receipt_and_invoice(self):
+		with integration_user_context(), patch_subcontracting_incoming_rate(5):
+			scr = self._draft_subcontracting_receipt()
+			asn = create_job_asn_for_supplier(
+				supplier=scr.supplier,
+				subcontracting_order=scr.items[0].subcontracting_order,
+				header={
+					"supplier_invoice_no": f"JOB-LINK-{frappe.generate_hash(length=8)}",
+					"supplier_invoice_date": today(),
+					"vehicle_number": "MH12AB1234",
+					"supplier_invoice_amount": scr.items[0].rate,
+				},
+				lines=[
+					{"subcontracting_order_item": scr.items[0].subcontracting_order_item, "qty": 1},
+				],
+			)
+			asn.submit()
+			# The Subcontracting Receipt booked this ASN in full.
+			frappe.db.set_value("ASN Item", asn.items[0].name, "received_qty", 1)
+			asn.update_receipt_status()
+			frappe.db.set_value("Subcontracting Receipt", scr.name, "asn", asn.name)
+			_submit_by_flag("Subcontracting Receipt", scr.name)
+
+			opened = create_receipt_from_subcontracting_receipt("Subcontracting Receipt", scr.name, {})
+			receipt = frappe.get_doc("Purchase Receipt", opened["name"])
+			self.assertEqual(receipt.asn, asn.name)
+			# A row added by hand has no order line, and neither has a Job ASN line.
+			by_hand = SimpleNamespace(name="by-hand", idx=2, item_code="X", qty=1, purchase_order_item=None)
+			edited = SimpleNamespace(
+				asn=asn.name, asn_items=None, subcontracting_receipt=scr.name, items=[by_hand]
+			)
+			_pair_unmapped_rows(edited)
+			self.assertIsNone(edited.asn_items, "the row must not book the Job ASN line again")
+			receipt.submit()
+
+			invoice = frappe.get_doc(
+				"Purchase Invoice",
+				create_from_purchase_receipt("Purchase Receipt", receipt.name, {})["name"],
+			)
+			self.assertEqual(invoice.asn, asn.name)
+			self.assertEqual(invoice.bill_no, asn.supplier_invoice_no)
+
+			invoice.delete()
+			receipt.reload()
+			receipt.cancel()
+
+		asn.reload()
+		self.assertEqual(asn.status, "Received", "only the Subcontracting Receipt books the Job ASN")
+		self.assertEqual(flt(asn.items[0].received_qty), 1)
 
 	def test_scanning_refuses_an_unsubmitted_subcontracting_receipt(self):
 		with integration_user_context(), patch_subcontracting_incoming_rate(5):
@@ -455,73 +503,6 @@ class TestSubcontractingReceiptScanChain(IntegrationTestCase):
 			second = create_receipt_from_subcontracting_receipt("Subcontracting Receipt", scr.name, {})
 
 		self.assertEqual(second["name"], first["name"])
-
-
-class TestSubcontractingOrderAndDispatchScanChain(IntegrationTestCase):
-	@classmethod
-	def setUpClass(cls):
-		super().setUpClass()
-		before_tests()
-		ensure_integration_user()
-		run_failure_logs_inline_for_tests(cls)
-
-	def test_a_subcontracting_order_stores_the_dispatch_code_and_the_scan_opens_the_dispatch(self):
-		sco = TestSubcontractingHandlers()._make_integration_subcontracting_order()
-		self.assertFalse(frappe.db.get_value("Subcontracting Order", sco.name, "scan_code"))
-		on_subcontracting_order_submit(sco, "on_submit")
-
-		code = frappe.db.get_value("Subcontracting Order", sco.name, "scan_code")
-		self.assertEqual(
-			code, _scan_code_for("create_subcontracting_dispatch", "Subcontracting Order", sco.name)
-		)
-		self.assertEqual(_attached_file_names("Subcontracting Order", sco.name), [])
-		with integration_user_context():
-			result = dispatch(code=code, device_info="sco-dispatch-scan")
-		self.assertEqual(result["doctype"], "Stock Entry")
-		self.assertEqual(
-			frappe.db.get_value("Stock Entry", result["name"], "stock_entry_type"), "Send to Subcontractor"
-		)
-
-	def test_the_send_to_subcontractor_entry_stores_the_receipt_code_and_the_scan_opens_the_receipt(self):
-		sco = TestSubcontractingHandlers()._make_integration_subcontracting_order()
-		with integration_user_context():
-			dispatched = dispatch(
-				code=get_or_create_scan_code(
-					"create_subcontracting_dispatch", "Subcontracting Order", sco.name
-				),
-				device_info="sco-dispatch-scan",
-			)
-		stock_entry = frappe.get_doc("Stock Entry", dispatched["name"])
-		self.assertFalse(stock_entry.get("scan_code"))
-		on_subcontracting_dispatch_submit(stock_entry, "on_submit")
-		_submit_by_flag("Stock Entry", stock_entry.name)
-
-		code = frappe.db.get_value("Stock Entry", stock_entry.name, "scan_code")
-		self.assertTrue(code)
-		self.assertEqual(_attached_file_names("Stock Entry", stock_entry.name), [])
-		with integration_user_context(), patch_subcontracting_incoming_rate(5):
-			result = dispatch(code=code, device_info="ste-receipt-scan")
-		self.assertEqual(result["doctype"], "Subcontracting Receipt")
-		self.assertEqual(
-			frappe.db.get_value(
-				"Subcontracting Receipt Item", {"parent": result["name"]}, "subcontracting_order"
-			),
-			sco.name,
-		)
-
-	def test_a_stock_entry_of_another_type_stores_no_code(self):
-		stock_entry = SimpleNamespace(
-			doctype="Stock Entry",
-			name="STE-OTHER",
-			stock_entry_type="Material Transfer",
-			subcontracting_order="SCO-1",
-		)
-
-		with patch("asn_module.handlers.subcontracting.store_scan_code") as store:
-			on_subcontracting_dispatch_submit(stock_entry, "on_submit")
-
-		store.assert_not_called()
-		self.assertEqual(frappe.db.count("Scan Code", {"source_name": "STE-OTHER"}), 0)
 
 
 class TestUnlinkedReceiptGetsInvoiceCode(IntegrationTestCase):

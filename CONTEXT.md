@@ -31,8 +31,8 @@ The security record of the vehicle at the gate. In Gate Pass Mode the supplier-i
 _Avoid_: treating the scan as the receipt
 
 **Scan Chain**:
-The rule that every document in the flow carries the code that creates its successor: the ASN opens the Gate Pass, the Gate Pass opens its receipt, a Subcontracting Receipt opens its Purchase Receipt, and every Purchase Receipt opens a Purchase Invoice. A Purchase Invoice is raised from a Purchase Receipt only, never from a Subcontracting Receipt.
-_Avoid_: manual Create buttons between scanned steps, billing a Subcontracting Receipt directly
+The rule that every inbound document carries the code that creates its successor. It starts at the ASN: the ASN opens the Gate Pass, the Gate Pass opens its receipt, a Subcontracting Receipt opens its Purchase Receipt, and every Purchase Receipt opens a Purchase Invoice. A Purchase Invoice is raised from a Purchase Receipt only, never from a Subcontracting Receipt.
+_Avoid_: manual Create buttons between scanned steps, billing a Subcontracting Receipt directly, codes on goods going out to a subcontractor
 
 **Scan Code**:
 The 16-character canonical code of a Scan Code registry row, which dispatches one action when scanned. A chained document stores the code that creates its successor; the barcode and QR are only pictures drawn from it on demand by a guest-accessible image endpoint, never stored as files.

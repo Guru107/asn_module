@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Print format **Subcontracting Receipt Scan Code**.
+
+### Changed
+
+- A Purchase Receipt made from a Job ASN's Subcontracting Receipt links back to the ASN. A Purchase Invoice made by scanning that receipt does too, and takes the ASN's supplier invoice number and date.
+
+### Removed
+
+- Scan Codes on the Subcontracting Order and the Send to Subcontractor entry. Scanning the entry opened a Subcontracting Receipt with no ASN and no Gate Pass. Scanning now starts at the ASN.
+
 ### Fixed
 
 - On ERPNext v15, a Subcontracting Receipt made from a Job ASN or Job Gate Pass holds only the ASN's order lines, not every open line of the order.

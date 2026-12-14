@@ -1232,21 +1232,6 @@ class TestMaterialGatePassScan(IntegrationTestCase):
 		self.assertEqual(second["name"], first["name"])
 		self.assertEqual(frappe.db.count("Subcontracting Receipt", {"asn": asn.name, "docstatus": 0}), 1)
 
-	def test_a_subcontracting_order_receipt_code_stays_a_receipt(self):
-		with with_gate_pass_mode(True):
-			subcontracting_order = TestSubcontractingHandlers()._make_integration_subcontracting_order()
-			code = get_or_create_scan_code(
-				"create_subcontracting_receipt",
-				"Subcontracting Order",
-				subcontracting_order.name,
-			)
-			with integration_user_context(), patch_subcontracting_incoming_rate(5):
-				result = dispatch(code=code, device_info="sco-receipt-code")
-
-		self.assertEqual(result["doctype"], "Subcontracting Receipt")
-		self.assertFalse(frappe.db.get_value("Subcontracting Receipt", result["name"], "asn"))
-		self.assertEqual(frappe.db.count("Gate Pass", {"reference_number": subcontracting_order.name}), 0)
-
 	def test_create_from_gate_pass_uses_receive_qty_at_the_gate(self):
 		with with_gate_pass_mode(True):
 			with integration_user_context():

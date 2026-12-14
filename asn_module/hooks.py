@@ -161,7 +161,11 @@ doc_events = {
 		"on_trash": "asn_module.qr_engine.scan_codes.purge_scan_registry_on_trash",
 	},
 	"Purchase Receipt": {
-		"before_insert": "asn_module.handlers.purchase_receipt.stamp_receipt_built_by_gate_pass",
+		# The Job ASN first: the Gate Pass stamp books an ASN and skips a receipt that has one.
+		"before_insert": [
+			"asn_module.handlers.subcontracting.stamp_asn_from_subcontracting_receipt",
+			"asn_module.handlers.purchase_receipt.stamp_receipt_built_by_gate_pass",
+		],
 		"after_insert": "asn_module.handlers.purchase_receipt.stamp_asn_item_mapping",
 		"before_submit": "asn_module.handlers.purchase_receipt.on_purchase_receipt_before_submit",
 		"on_submit": "asn_module.handlers.purchase_receipt.on_purchase_receipt_submit",
@@ -169,14 +173,6 @@ doc_events = {
 	},
 	"Purchase Invoice": {
 		"before_submit": "asn_module.handlers.purchase_invoice.on_purchase_invoice_before_submit",
-	},
-	"Stock Entry": {
-		"on_submit": "asn_module.handlers.subcontracting.on_subcontracting_dispatch_submit",
-		"on_cancel": "asn_module.handlers.subcontracting.on_subcontracting_dispatch_cancel",
-	},
-	"Subcontracting Order": {
-		"on_submit": "asn_module.handlers.subcontracting.on_subcontracting_order_submit",
-		"on_cancel": "asn_module.handlers.subcontracting.on_subcontracting_order_cancel",
 	},
 	"Subcontracting Receipt": {
 		"before_insert": "asn_module.handlers.purchase_receipt.stamp_receipt_built_by_gate_pass",

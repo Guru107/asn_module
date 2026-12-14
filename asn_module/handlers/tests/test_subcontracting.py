@@ -4,16 +4,7 @@ import frappe
 from frappe.utils import nowdate
 
 from asn_module.asn_module.doctype.asn.test_asn import create_purchase_order
-from asn_module.handlers.subcontracting import (
-	create_dispatch_from_subcontracting_order,
-	create_receipt_from_subcontracting_dispatch,
-	create_receipt_from_subcontracting_order,
-	on_subcontracting_dispatch_cancel,
-	on_subcontracting_dispatch_submit,
-	on_subcontracting_order_cancel,
-	on_subcontracting_order_submit,
-	on_subcontracting_receipt_submit,
-)
+from asn_module.handlers.subcontracting import on_subcontracting_receipt_submit
 from asn_module.tests.compat import IntegrationTestCase
 from asn_module.utils.test_setup import apply_item_site_requirements, resolve_test_company
 
@@ -29,18 +20,6 @@ def patch_subcontracting_incoming_rate(return_value):
 
 	name = "_get_incoming_rate" if hasattr(controller, "_get_incoming_rate") else "get_incoming_rate"
 	return patch(f"erpnext.controllers.subcontracting_controller.{name}", return_value=return_value)
-
-
-class _FakeDoc:
-	def __init__(self, name):
-		self.name = name
-		self.insert_calls = 0
-
-	def insert(self, ignore_permissions=False):
-		self.insert_calls += 1
-		if not self.name:
-			self.name = f"FAKE-{self.insert_calls}"
-		return self
 
 
 class TestSubcontractingHandlers(IntegrationTestCase):
@@ -186,212 +165,11 @@ class TestSubcontractingHandlers(IntegrationTestCase):
 		frappe.db.set_value("Subcontracting Order", sco.name, "status", "Open", update_modified=False)
 		return frappe.get_doc("Subcontracting Order", sco.name)
 
-	def test_create_dispatch_creates_draft_stock_entry(self):
-		sco = frappe._dict(name="SCO-0001", docstatus=1)
-		stock_entry = _FakeDoc(name="STE-0001")
-
-		with (
-			patch("asn_module.handlers.subcontracting.frappe.get_doc", return_value=sco),
-			patch("asn_module.handlers.subcontracting.frappe.new_doc", return_value=stock_entry),
-			patch(
-				"erpnext.controllers.subcontracting_controller.make_rm_stock_entry",
-				return_value=stock_entry,
-			) as make_rm,
-		):
-			result = create_dispatch_from_subcontracting_order(
-				source_doctype="Subcontracting Order",
-				source_name=sco.name,
-				payload={"action": "create_subcontracting_dispatch"},
-			)
-
-		make_rm.assert_called_once()
-		self.assertEqual(stock_entry.insert_calls, 1)
-		self.assertEqual(result["doctype"], "Stock Entry")
-		self.assertEqual(result["name"], "STE-0001")
-		self.assertEqual(result["url"], "/app/stock-entry/STE-0001")
-		self.assertIn("Send to Subcontractor", result["message"])
-
-	def test_create_dispatch_rejects_unsubmitted_sco(self):
-		sco = frappe._dict(name="SCO-0001", docstatus=0)
-
-		with patch("asn_module.handlers.subcontracting.frappe.get_doc", return_value=sco):
-			with self.assertRaises(frappe.ValidationError):
-				create_dispatch_from_subcontracting_order(
-					source_doctype="Subcontracting Order",
-					source_name=sco.name,
-					payload={"action": "create_subcontracting_dispatch"},
-				)
-
-	def test_create_receipt_creates_draft_subcontracting_receipt(self):
-		sco = frappe._dict(name="SCO-0001", docstatus=1)
-		scr = _FakeDoc(name="SCR-0001")
-
-		with (
-			patch("asn_module.handlers.subcontracting.frappe.get_doc", return_value=sco),
-			patch(
-				"erpnext.subcontracting.doctype.subcontracting_order.subcontracting_order.make_subcontracting_receipt",
-				return_value=scr,
-			) as make_scr,
-		):
-			result = create_receipt_from_subcontracting_order(
-				source_doctype="Subcontracting Order",
-				source_name=sco.name,
-				payload={"action": "create_subcontracting_receipt"},
-			)
-
-		make_scr.assert_called_once_with(sco.name)
-		self.assertEqual(scr.insert_calls, 1)
-		self.assertEqual(result["doctype"], "Subcontracting Receipt")
-		self.assertEqual(result["name"], "SCR-0001")
-		self.assertEqual(result["url"], "/app/subcontracting-receipt/SCR-0001")
-
-	def test_create_receipt_rejects_unsubmitted_sco(self):
-		sco = frappe._dict(name="SCO-0001", docstatus=0)
-
-		with patch("asn_module.handlers.subcontracting.frappe.get_doc", return_value=sco):
-			with self.assertRaises(frappe.ValidationError):
-				create_receipt_from_subcontracting_order(
-					source_doctype="Subcontracting Order",
-					source_name=sco.name,
-					payload={"action": "create_subcontracting_receipt"},
-				)
-
-	def test_create_receipt_from_dispatch_rejects_unsubmitted_stock_entry(self):
-		entry = frappe._dict(
-			name="STE-0001",
-			docstatus=0,
-			stock_entry_type="Send to Subcontractor",
-			subcontracting_order="SCO-0001",
-		)
-
-		with patch("asn_module.handlers.subcontracting.frappe.get_doc", return_value=entry):
-			with self.assertRaises(frappe.ValidationError) as raised:
-				create_receipt_from_subcontracting_dispatch("Stock Entry", entry.name, {})
-
-		self.assertIn("must be submitted", str(raised.exception))
-
-	def test_create_receipt_from_dispatch_rejects_a_non_dispatch_stock_entry(self):
-		for entry in (
-			frappe._dict(
-				name="STE-0002",
-				docstatus=1,
-				stock_entry_type="Material Transfer",
-				subcontracting_order="SCO-0001",
-			),
-			frappe._dict(
-				name="STE-0003",
-				docstatus=1,
-				stock_entry_type="Send to Subcontractor",
-				subcontracting_order="",
-			),
-		):
-			with patch("asn_module.handlers.subcontracting.frappe.get_doc", return_value=entry):
-				with self.assertRaises(frappe.ValidationError) as raised:
-					create_receipt_from_subcontracting_dispatch("Stock Entry", entry.name, {})
-
-			self.assertIn("not a Send to Subcontractor entry", str(raised.exception))
-
-	def test_create_receipt_from_dispatch_opens_the_receipt_of_its_order(self):
-		entry = frappe._dict(
-			name="STE-0004",
-			docstatus=1,
-			stock_entry_type="Send to Subcontractor",
-			subcontracting_order="SCO-0001",
-		)
-
-		with (
-			patch("asn_module.handlers.subcontracting.frappe.get_doc", return_value=entry),
-			patch(
-				"asn_module.handlers.subcontracting.create_receipt_from_subcontracting_order",
-				return_value={"name": "SCR-0001"},
-			) as create,
-		):
-			result = create_receipt_from_subcontracting_dispatch("Stock Entry", entry.name, {"k": 1})
-
-		create.assert_called_once_with("Subcontracting Order", "SCO-0001", {"k": 1})
-		self.assertEqual(result, {"name": "SCR-0001"})
-
-	def test_on_subcontracting_order_submit_stores_dispatch_code(self):
-		doc = frappe._dict(doctype="Subcontracting Order", name="SCO-0001")
-
-		with patch("asn_module.handlers.subcontracting.store_scan_code") as store:
-			on_subcontracting_order_submit(doc, "on_submit")
-
-		store.assert_called_once_with(doc, "create_subcontracting_dispatch")
-
-	def test_on_subcontracting_order_cancel_voids_dispatch_code(self):
-		doc = frappe._dict(doctype="Subcontracting Order", name="SCO-0001")
-
-		with patch("asn_module.handlers.subcontracting.void_scan_codes") as void:
-			on_subcontracting_order_cancel(doc, "on_cancel")
-
-		void.assert_called_once_with("create_subcontracting_dispatch", "Subcontracting Order", "SCO-0001")
-
-	def test_on_subcontracting_dispatch_cancel_voids_receipt_code(self):
-		doc = frappe._dict(
-			doctype="Stock Entry",
-			name="STE-0001",
-			stock_entry_type="Send to Subcontractor",
-			subcontracting_order="SCO-0001",
-		)
-
-		with patch("asn_module.handlers.subcontracting.void_scan_codes") as void:
-			on_subcontracting_dispatch_cancel(doc, "on_cancel")
-
-		void.assert_called_once_with("create_subcontracting_receipt_from_dispatch", "Stock Entry", "STE-0001")
-
-	def test_on_subcontracting_dispatch_cancel_ignores_other_stock_entries(self):
-		doc = frappe._dict(doctype="Stock Entry", name="STE-0002", stock_entry_type="Material Receipt")
-
-		with patch("asn_module.handlers.subcontracting.void_scan_codes") as void:
-			on_subcontracting_dispatch_cancel(doc, "on_cancel")
-
-		void.assert_not_called()
-
 	def test_on_subcontracting_receipt_submit_skips_returns(self):
 		doc = frappe._dict(doctype="Subcontracting Receipt", name="SCR-0001", is_return=1)
 
 		with patch("asn_module.handlers.subcontracting.store_scan_code") as store:
 			on_subcontracting_receipt_submit(doc, "on_submit")
-
-		store.assert_not_called()
-
-	def test_on_subcontracting_dispatch_submit_stores_receipt_code(self):
-		doc = frappe._dict(
-			doctype="Stock Entry",
-			name="STE-0001",
-			stock_entry_type="Send to Subcontractor",
-			subcontracting_order="SCO-0001",
-		)
-
-		with patch("asn_module.handlers.subcontracting.store_scan_code") as store:
-			on_subcontracting_dispatch_submit(doc, "on_submit")
-
-		store.assert_called_once_with(doc, "create_subcontracting_receipt_from_dispatch")
-
-	def test_on_subcontracting_dispatch_submit_ignores_non_dispatch_stock_entry(self):
-		doc = frappe._dict(
-			doctype="Stock Entry",
-			name="STE-0001",
-			stock_entry_type="Material Transfer",
-			subcontracting_order="SCO-0001",
-		)
-
-		with patch("asn_module.handlers.subcontracting.store_scan_code") as store:
-			on_subcontracting_dispatch_submit(doc, "on_submit")
-
-		store.assert_not_called()
-
-	def test_on_subcontracting_dispatch_submit_ignores_missing_subcontracting_order(self):
-		doc = frappe._dict(
-			doctype="Stock Entry",
-			name="STE-0001",
-			stock_entry_type="Send to Subcontractor",
-			subcontracting_order="",
-		)
-
-		with patch("asn_module.handlers.subcontracting.store_scan_code") as store:
-			on_subcontracting_dispatch_submit(doc, "on_submit")
 
 		store.assert_not_called()
 
@@ -415,34 +193,3 @@ class TestSubcontractingHandlers(IntegrationTestCase):
 				controller._get_incoming_rate = private
 			else:
 				del controller._get_incoming_rate
-
-	def test_create_dispatch_integration_creates_real_draft_stock_entry(self):
-		sco = self._make_integration_subcontracting_order()
-
-		result = create_dispatch_from_subcontracting_order(
-			source_doctype="Subcontracting Order",
-			source_name=sco.name,
-			payload={"action": "create_subcontracting_dispatch"},
-		)
-
-		self.assertEqual(result["doctype"], "Stock Entry")
-		stock_entry = frappe.get_doc("Stock Entry", result["name"])
-		self.assertEqual(stock_entry.docstatus, 0)
-		self.assertEqual(stock_entry.stock_entry_type, "Send to Subcontractor")
-		self.assertEqual(stock_entry.subcontracting_order, sco.name)
-		self.assertTrue(stock_entry.items)
-
-	def test_create_receipt_integration_creates_real_draft_subcontracting_receipt(self):
-		sco = self._make_integration_subcontracting_order()
-		with patch_subcontracting_incoming_rate(5):
-			result = create_receipt_from_subcontracting_order(
-				source_doctype="Subcontracting Order",
-				source_name=sco.name,
-				payload={"action": "create_subcontracting_receipt"},
-			)
-
-		self.assertEqual(result["doctype"], "Subcontracting Receipt")
-		scr = frappe.get_doc("Subcontracting Receipt", result["name"])
-		self.assertEqual(scr.docstatus, 0)
-		self.assertTrue(scr.items)
-		self.assertEqual(scr.items[0].subcontracting_order, sco.name)
