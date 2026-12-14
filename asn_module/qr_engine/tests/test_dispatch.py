@@ -538,7 +538,8 @@ class TestDispatchFailureLog(IntegrationTestCase):
 
 class TestDispatchEndpointAccess(IntegrationTestCase):
 	def test_dispatch_is_post_only(self):
-		self.assertEqual(frappe.allowed_http_methods_for_whitelisted_func[dispatch], ["POST"])
+		# v16 stores the allowed methods as a tuple, v15 as a list.
+		self.assertEqual(list(frappe.allowed_http_methods_for_whitelisted_func[dispatch]), ["POST"])
 
 	def test_website_user_is_rejected_without_writing_a_scan_log(self):
 		email = f"portal.scan.{frappe.generate_hash(length=8)}@asn-module.test"
@@ -568,6 +569,7 @@ class TestDispatchEndpointAccess(IntegrationTestCase):
 		cache.return_value = cache
 		cache.get.return_value = None
 		cache.incrby.return_value = DISPATCH_RATE_LIMIT + 1
+		cache.ttl.return_value = 1  # v16's rate limiter does max(cache.ttl(key), 1)
 		with (
 			patch.object(frappe, "request", MagicMock(), create=True),
 			patch.object(frappe.local, "request_ip", "10.0.0.1", create=True),

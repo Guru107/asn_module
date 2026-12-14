@@ -41,6 +41,7 @@ class TestScanImageEndpoint(IntegrationTestCase):
 		cache = MagicMock()
 		cache.return_value = cache
 		cache.get.return_value = None
+		cache.ttl.return_value = 1  # v16's rate limiter does max(cache.ttl(key), 1)
 		with (
 			patch.object(frappe, "request", MagicMock(), create=True),
 			patch.object(frappe.local, "request_ip", "10.0.0.1", create=True),
