@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - On ERPNext v15, a Subcontracting Receipt made from a Job ASN or Job Gate Pass holds only the ASN's order lines, not every open line of the order.
+- A Purchase Invoice made with the Create button links to its receipt's ASN and takes the supplier invoice number and date, as a scanned one does. An invoice that bills receipts of two ASNs is refused.
 
 ## [1.1.2] - 2026-12-03
 

@@ -35,13 +35,7 @@ def create_from_purchase_receipt(source_doctype: str, source_name: str, payload:
 			"message": _("Existing draft Purchase Invoice {0} opened").format(existing_pi),
 		}
 
-	asn = frappe.get_doc("ASN", pr.asn) if pr.asn else None
-
 	pi = make_purchase_invoice_from_pr(pr.name)
-	pi.asn = pr.asn
-	if asn:
-		pi.bill_no = asn.supplier_invoice_no
-		pi.bill_date = asn.supplier_invoice_date
 	fill_custom_fiscal_year(pi)
 	pi.insert()
 
@@ -51,6 +45,44 @@ def create_from_purchase_receipt(source_doctype: str, source_name: str, payload:
 		"url": f"/app/purchase-invoice/{pi.name}",
 		"message": _("Purchase Invoice {0} created from Purchase Receipt {1}").format(pi.name, pr.name),
 	}
+
+
+def stamp_asn_from_purchase_receipt(doc, method=None) -> None:
+	"""Link the invoice to the ASN of the receipt it bills and fill the supplier invoice.
+
+	Runs before_validate, not before_insert: receipt rows can be added to a saved draft. A
+	supplier invoice number already on the invoice is kept.
+	"""
+	del method
+	if cint(doc.get("is_return")):
+		return
+	receipts = {row.purchase_receipt for row in doc.get("items") or [] if row.get("purchase_receipt")}
+	if not receipts:
+		return
+	asns = sorted(
+		set(
+			frappe.get_all(
+				"Purchase Receipt",
+				filters={"name": ["in", list(receipts)], "asn": ["is", "set"]},
+				pluck="asn",
+			)
+		)
+	)
+	if not asns:
+		return
+	if len(asns) > 1:
+		frappe.throw(
+			_(
+				"This Purchase Invoice bills receipts of ASNs {0}. Each ASN has its own supplier invoice, so make one Purchase Invoice per ASN."
+			).format(", ".join(asns)),
+			title=_("More Than One ASN"),
+		)
+
+	doc.asn = asns[0]
+	if not doc.bill_no:
+		doc.bill_no, doc.bill_date = frappe.db.get_value(
+			"ASN", doc.asn, ["supplier_invoice_no", "supplier_invoice_date"]
+		)
 
 
 def on_purchase_invoice_before_submit(doc, method=None):

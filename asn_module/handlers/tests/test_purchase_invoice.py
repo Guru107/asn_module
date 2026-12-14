@@ -2,6 +2,7 @@ from unittest.mock import patch
 
 import frappe
 from erpnext.stock.doctype.purchase_receipt.purchase_receipt import make_purchase_invoice as make_pi_from_pr
+from frappe.utils import getdate
 
 from asn_module.asn_module.doctype.asn.test_asn import (
 	before_tests,
@@ -86,6 +87,40 @@ class TestCreatePurchaseInvoice(IntegrationTestCase):
 		self.assertEqual(get_returned_qty_map(pr.name).get(pr.items[0].name), 10)
 		pr.reload()
 		return pr, partial_pi, return_pr
+
+	def test_an_invoice_made_without_a_scan_takes_the_asn_of_its_receipt(self):
+		pr = self._make_submitted_purchase_receipt()
+		asn = frappe.get_doc("ASN", pr.asn)
+
+		pi = make_pi_from_pr(pr.name)
+		pi.insert(ignore_permissions=True)
+
+		self.assertEqual(pi.asn, asn.name)
+		self.assertEqual(pi.bill_no, asn.supplier_invoice_no)
+		self.assertEqual(getdate(pi.bill_date), getdate(asn.supplier_invoice_date))
+
+	def test_a_supplier_invoice_number_already_typed_is_kept(self):
+		pi = make_pi_from_pr(self._make_submitted_purchase_receipt().name)
+		pi.bill_no = "TYPED-BY-HAND"
+		pi.insert(ignore_permissions=True)
+
+		self.assertTrue(pi.asn)
+		self.assertEqual(pi.bill_no, "TYPED-BY-HAND")
+		self.assertFalse(pi.bill_date, "the ASN's date belongs to the ASN's number")
+
+	def test_a_row_of_a_second_asn_added_to_a_saved_draft_is_refused(self):
+		first = self._make_submitted_purchase_receipt()
+		second = self._make_submitted_purchase_receipt()
+		pi = make_pi_from_pr(first.name)
+		pi.insert(ignore_permissions=True)
+
+		row = make_pi_from_pr(second.name).items[0].as_dict(no_default_fields=True)
+		pi.append("items", row)
+		with self.assertRaises(frappe.ValidationError) as raised:
+			pi.save(ignore_permissions=True)
+
+		self.assertIn(first.asn, str(raised.exception))
+		self.assertIn(second.asn, str(raised.exception))
 
 	def test_creates_draft_purchase_invoice_from_purchase_receipt(self):
 		asn = make_test_asn(supplier_invoice_no=f"INV-{frappe.generate_hash(length=8)}")

@@ -7,7 +7,7 @@ Advance Shipping Notices: a supplier declares what is being shipped against a Pu
 ### Shipment
 
 **ASN**:
-A supplier's declaration of goods dispatched against one Purchase Order or one Subcontracting Order, submitted before the goods physically arrive. It carries the vehicle that will bring the goods.
+A supplier's declaration of goods dispatched against one Purchase Order or one Subcontracting Order, submitted before the goods physically arrive. It carries the vehicle that will bring the goods. One ASN is received on one receipt, and a Purchase Invoice bills one ASN.
 _Avoid_: Advance Ship Notice, shipping notice, dispatch note, notice
 
 **Material ASN**:

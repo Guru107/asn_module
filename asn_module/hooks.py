@@ -168,6 +168,7 @@ doc_events = {
 		"on_cancel": "asn_module.handlers.purchase_receipt.on_purchase_receipt_cancel",
 	},
 	"Purchase Invoice": {
+		"before_validate": "asn_module.handlers.purchase_invoice.stamp_asn_from_purchase_receipt",
 		"before_submit": "asn_module.handlers.purchase_invoice.on_purchase_invoice_before_submit",
 	},
 	"Stock Entry": {
