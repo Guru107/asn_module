@@ -5,8 +5,8 @@ from asn_module.tests.compat import IntegrationTestCase
 
 
 class TestActionsMap(IntegrationTestCase):
-	def test_map_defines_eight_actions(self):
-		self.assertEqual(len(ACTIONS), 8)
+	def test_map_defines_five_actions(self):
+		self.assertEqual(len(ACTIONS), 5)
 
 	def test_quality_inspection_actions_are_unknown(self):
 		for key in ("create_stock_transfer", "create_purchase_return"):

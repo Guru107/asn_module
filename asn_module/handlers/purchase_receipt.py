@@ -331,6 +331,9 @@ def _pair_unmapped_rows(doc, order_line_field: str = "purchase_order_item") -> N
 	"""
 	if not getattr(doc, "asn", None) or getattr(doc, "is_return", 0):
 		return
+	# Its Subcontracting Receipt already recorded the qty on the Job ASN.
+	if getattr(doc, "subcontracting_receipt", None):
+		return
 	row_names = {row.name for row in doc.items}
 	mapping = {
 		name: entry
@@ -1025,8 +1028,7 @@ def _set_amounts_from_qty(pr, pr_item) -> None:
 def on_purchase_receipt_submit(doc, method):
 	"""Update ASN receipt tracking and store the follow-up Scan Code on submit.
 
-	Every non-return receipt carries its next step's code, including a
-	receipt raised from a Subcontracting Receipt, which has no ASN.
+	Every non-return receipt carries its next step's code, with or without an ASN.
 
 	A return does not record against the ASN. The supplier's shipment already arrived;
 	sending some of it back is its own transaction and leaves ``received_qty`` as it is.
@@ -1046,7 +1048,6 @@ def on_purchase_receipt_submit(doc, method):
 def _store_invoice_code(doc) -> None:
 	"""Store the code that creates this receipt's Purchase Invoice.
 
-	Runs before the ASN bookkeeping so an unlinked receipt (one born from a
-	Subcontracting Receipt) is not skipped.
+	Runs before the ASN bookkeeping so a receipt with no ASN link is not skipped.
 	"""
 	store_scan_code(doc, "create_purchase_invoice")

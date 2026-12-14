@@ -143,10 +143,11 @@ def refuse_repeat_asn_booking(doc) -> None:
 	books the ASN's qty, and the first one leaves the ASN Received or Closed. A Purchase
 	Invoice that only bills is refused once the ASN's receipt is fully billed by other
 	submitted invoices. Cancelling that document frees the ASN again. A return is its own
-	transaction and is never refused here.
+	transaction and is never refused here. Neither is the Purchase Receipt made from a
+	Subcontracting Receipt: the Subcontracting Receipt booked the Job ASN.
 	"""
 	asn = getattr(doc, "asn", None)
-	if not asn or cint(getattr(doc, "is_return", 0)):
+	if not asn or cint(getattr(doc, "is_return", 0)) or getattr(doc, "subcontracting_receipt", None):
 		return
 	doctype = getattr(doc, "doctype", None)
 	# Locking read: two drafts submitted together are checked one after the other.

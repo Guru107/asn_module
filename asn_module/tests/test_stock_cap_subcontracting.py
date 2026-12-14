@@ -1,15 +1,16 @@
 import frappe
+from erpnext.subcontracting.doctype.subcontracting_order.subcontracting_order import (
+	make_subcontracting_receipt,
+)
 from frappe.utils import today
 
 from asn_module.asn_module.doctype.asn.test_asn import create_purchase_order
-from asn_module.handlers.subcontracting import (
-	create_receipt_from_subcontracting_order,
-	on_subcontracting_receipt_before_submit,
-)
+from asn_module.handlers.subcontracting import on_subcontracting_receipt_before_submit
 from asn_module.handlers.tests.test_subcontracting import (
 	TestSubcontractingHandlers,
 	patch_subcontracting_incoming_rate,
 )
+from asn_module.handlers.utils import fill_custom_fiscal_year
 from asn_module.stock_cap.api import breaches_for_asn_rows
 from asn_module.stock_cap.collect import collect_lines_from_asn_rows
 from asn_module.templates.pages.asn_new_services import create_job_asn_for_supplier
@@ -78,8 +79,9 @@ class TestStockCapSubcontracting(IntegrationTestCase):
 
 	def _draft_receipt(self):
 		with patch_subcontracting_incoming_rate(5):
-			result = create_receipt_from_subcontracting_order("Subcontracting Order", self.order.name, {})
-		return frappe.get_doc("Subcontracting Receipt", result["name"])
+			receipt = make_subcontracting_receipt(self.order.name)
+			fill_custom_fiscal_year(receipt)
+			return receipt.insert()
 
 	def test_job_asn_over_the_cap_is_blocked_on_submit(self):
 		self._set_cap(1)

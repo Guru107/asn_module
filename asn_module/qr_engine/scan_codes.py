@@ -311,8 +311,6 @@ _SCAN_CHAIN_TRASH_DOCTYPES = frozenset(
 		"Purchase Receipt",
 		"Purchase Invoice",
 		"Subcontracting Receipt",
-		"Subcontracting Order",
-		"Stock Entry",
 	}
 )
 

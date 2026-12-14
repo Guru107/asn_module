@@ -363,19 +363,15 @@ Known limit: once the invoice or receipt a code created is cancelled, scanning t
 
 ## 8. Subcontracting (Job) flow
 
-Gate Pass Mode **off** unless stated. The Subcontracting Order, Stock Entry and Subcontracting Receipt have no barcode print format: copy the document's read-only **Scan Code** field into Scan Station.
+Gate Pass Mode **off** unless stated. Scanning starts at the Job ASN. Print the Subcontracting Receipt's barcode with the format **Subcontracting Receipt Scan Code**.
 
-### 8.1 Order to dispatch to receipt
+### 8.1 Order to dispatch (not scanned)
 
 | # | Steps | Expected | Result |
 |---|-------|----------|--------|
-| 8-1 | Open the submitted **SCO-1** | A read-only **Scan Code** field after Supplier, filled on submit | |
-| 8-2 | Scan SCO-1's code | "Stock Entry <SE> (Send to Subcontractor) created from SCO-1". A draft Stock Entry opens, purpose Send to Subcontractor, linked to SCO-1, RM-JOB lines at the BOM qty for 10 | |
-| 8-2a | Scan SCO-1's code again | "Existing Stock Entry <SE> opened": the same draft | |
-| 8-3 | Submit the Stock Entry (RM-JOB must be in stock) | Its read-only **Scan Code** field (after Subcontracting Order) is filled | |
-| 8-4 | Scan the Stock Entry code | "Subcontracting Receipt <SCR> created from SCO-1" (names the order, not the Stock Entry). The draft has SCO-1's full pending FG-JOB qty and **no ASN link**. **Delete this draft** before 8.2 | |
-| 8-5 | On SCO-1 make a second Send to Subcontractor Stock Entry by hand (small qty), submit it, then cancel it. Scan its code. (Do not cancel the 8-3 entry: 8-8 needs its raw material at the supplier) | "This scan code is not valid for scanning." (title "Scan not allowed") | |
-| 8-5a | Make and submit a throwaway Subcontracting Order (no Stock Entry), cancel it, scan its code | "This scan code is not valid for scanning." | |
+| 8-1 | Open the submitted **SCO-1** | No **Scan Code** field: goods going out to a subcontractor are not scanned | |
+| 8-2 | On SCO-1 use ERPNext's **Material to Supplier** button. Save | A draft Stock Entry, purpose Send to Subcontractor, linked to SCO-1, RM-JOB lines at the BOM qty for 10 | |
+| 8-3 | Submit the Stock Entry (RM-JOB must be in stock) | Submitted. It has no **Scan Code** field. Where the site uses Gate Pass, make the Gate Out by hand against this Stock Entry with **Get Items** | |
 
 ### 8.2 Job ASN to Subcontracting Receipt to Purchase Receipt
 
@@ -385,8 +381,8 @@ Gate Pass Mode **off** unless stated. The Subcontracting Order, Stock Entry and 
 | 8-7 | Scan ASN-J1 again | "Existing draft Subcontracting Receipt <SCR> opened" | |
 | 8-8 | Submit the Subcontracting Receipt | ASN-J1 **Received**. The receipt's **Scan Code** field is filled | |
 | 8-8a | Scan ASN-J1 again | "Cannot create Subcontracting Receipt from ASN ASN-J1 with status Received" | |
-| 8-9 | Scan the Subcontracting Receipt code | "Purchase Receipt <PR> created from Subcontracting Receipt <SCR>". Draft for the subcontracting PO: line is the service item **SVC-JOB** (not FG-JOB), qty from the FG qty, Subcontracting Receipt = <SCR>, no ASN. (If Buying Settings > Auto Create Purchase Receipt is ticked, the receipt submit already made the draft, and the scan says "Existing draft Purchase Receipt <PR> opened") | |
-| 8-10 | Submit it, then scan its code as `accounts.user@test` | Draft **Purchase Invoice** from the Purchase Receipt | |
+| 8-9 | Scan the Subcontracting Receipt code | "Purchase Receipt <PR> created from Subcontracting Receipt <SCR>". Draft for the subcontracting PO: line is the service item **SVC-JOB** (not FG-JOB), qty from the FG qty, Subcontracting Receipt = <SCR>, ASN = ASN-J1. (If Buying Settings > Auto Create Purchase Receipt is ticked, the receipt submit already made the draft, and the scan says "Existing draft Purchase Receipt <PR> opened") | |
+| 8-10 | Submit it, then scan its code as `accounts.user@test` | Draft **Purchase Invoice** from the Purchase Receipt, with ASN = ASN-J1 and Supplier Invoice No = the ASN's. ASN-J1's **Connections** list both documents, and it stays **Received** | |
 | 8-11 | On the submitted Subcontracting Receipt open **Create** | Only Purchase Receipt (and Subcontract Return) are offered, no Purchase Invoice. Its Scan Code opens a Purchase Receipt, never an invoice | |
 | 8-12 | Delete the 8-10 draft invoice, cancel the 8-10 Purchase Receipt, then cancel the Subcontracting Receipt | ASN-J1 goes back to **Submitted** | |
 | 8-13 | Scan ASN-J1, set FG-JOB to **8** on the draft receipt, submit | ASN-J1 **Closed**, Received Qty 8 | |
@@ -476,7 +472,7 @@ Tick each cell after you have tried it.
 | Create ASN on desk | n/a | Yes | Yes | No |
 | Submit / cancel ASN on desk | n/a | No | Yes | No |
 | Desk bulk upload | n/a | No | Yes | No |
-| Scan ASN / Gate Pass / SCO / Stock Entry / SCR codes | No ("Only desk users can scan codes.") | Yes | Yes, only with Stock User too (needs PO / SCO read) | No |
+| Scan ASN / Gate Pass / SCR codes | No ("Only desk users can scan codes.") | Yes | Yes, only with Stock User too (needs PO / SCO read) | No |
 | Scan Purchase Receipt code (make invoice) | No | No | No | Yes |
 | Edit Stock Cap settings and caps | No | Read | Yes | No |
 | Edit ASN Settings | No | No | No | No (System Manager only) |

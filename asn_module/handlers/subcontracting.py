@@ -1,5 +1,6 @@
 import frappe
 from frappe import _
+from frappe.utils import cint
 
 from asn_module.handlers.purchase_receipt import (
 	_pair_unmapped_rows,
@@ -10,78 +11,7 @@ from asn_module.qr_engine.scan_codes import void_scan_codes
 from asn_module.stock_cap.api import breaches_for_subcontracting_receipt
 from asn_module.stock_cap.messages import throw_stock_cap_exceeded
 
-SUBCONTRACTING_RECEIPT_ACTION_FROM_DISPATCH = "create_subcontracting_receipt_from_dispatch"
 SUBCONTRACTING_RECEIPT_PR_ACTION = "create_purchase_receipt_from_subcontracting_receipt"
-
-
-def create_dispatch_from_subcontracting_order(source_doctype: str, source_name: str, payload: dict) -> dict:
-	"""Create a draft Send to Subcontractor Stock Entry from a submitted SCO."""
-	del source_doctype, payload
-
-	sco = frappe.get_doc("Subcontracting Order", source_name)
-	if sco.docstatus != 1:
-		frappe.throw(_("Subcontracting Order {0} must be submitted").format(source_name))
-
-	from erpnext.controllers.subcontracting_controller import make_rm_stock_entry
-
-	stock_entry = frappe.new_doc("Stock Entry")
-	stock_entry = make_rm_stock_entry(
-		sco.name,
-		order_doctype="Subcontracting Order",
-		target_doc=stock_entry,
-	)
-	stock_entry.insert()
-
-	return {
-		"doctype": "Stock Entry",
-		"name": stock_entry.name,
-		"url": f"/app/stock-entry/{stock_entry.name}",
-		"message": _("Stock Entry {0} (Send to Subcontractor) created from {1}").format(
-			stock_entry.name, source_name
-		),
-	}
-
-
-def create_receipt_from_subcontracting_order(source_doctype: str, source_name: str, payload: dict) -> dict:
-	"""Create a draft Subcontracting Receipt from a submitted SCO."""
-	del source_doctype, payload
-
-	sco = frappe.get_doc("Subcontracting Order", source_name)
-	if sco.docstatus != 1:
-		frappe.throw(_("Subcontracting Order {0} must be submitted").format(source_name))
-
-	from erpnext.subcontracting.doctype.subcontracting_order.subcontracting_order import (
-		make_subcontracting_receipt,
-	)
-
-	scr = make_subcontracting_receipt(sco.name)
-	fill_custom_fiscal_year(scr)
-	scr.insert()
-
-	return {
-		"doctype": "Subcontracting Receipt",
-		"name": scr.name,
-		"url": f"/app/subcontracting-receipt/{scr.name}",
-		"message": _("Subcontracting Receipt {0} created from {1}").format(scr.name, source_name),
-	}
-
-
-def create_receipt_from_subcontracting_dispatch(source_doctype: str, source_name: str, payload: dict) -> dict:
-	"""Create a draft Subcontracting Receipt from a submitted Send to Subcontractor entry.
-
-	The entry's own code names the entry, not its order, so resolve the order here.
-	"""
-	del source_doctype
-
-	stock_entry = frappe.get_doc("Stock Entry", source_name)
-	if stock_entry.docstatus != 1:
-		frappe.throw(_("Stock Entry {0} must be submitted").format(source_name))
-	if stock_entry.stock_entry_type != "Send to Subcontractor" or not stock_entry.subcontracting_order:
-		frappe.throw(_("Stock Entry {0} is not a Send to Subcontractor entry").format(source_name))
-
-	return create_receipt_from_subcontracting_order(
-		"Subcontracting Order", stock_entry.subcontracting_order, payload
-	)
 
 
 def create_receipt_from_subcontracting_receipt(source_doctype: str, source_name: str, payload: dict) -> dict:
@@ -130,6 +60,16 @@ def create_receipt_from_subcontracting_receipt(source_doctype: str, source_name:
 	}
 
 
+def stamp_asn_from_subcontracting_receipt(doc, method=None) -> None:
+	"""Link a Purchase Receipt made from a Subcontracting Receipt to the same Job ASN.
+
+	Runs before_insert, so the receipt ERPNext creates by itself on submit is linked too.
+	"""
+	del method
+	if doc.get("subcontracting_receipt") and not cint(doc.get("is_return")):
+		doc.asn = frappe.db.get_value("Subcontracting Receipt", doc.subcontracting_receipt, "asn")
+
+
 def on_subcontracting_receipt_before_submit(doc, method=None):
 	"""Block a receipt that would carry a finished good above its branch maximum.
 
@@ -172,37 +112,3 @@ def _record_receipt_on_asn(doc, sign: int) -> None:
 	"""Add (sign 1) or take back (sign -1) the receipt's qty on its ASN lines, then set the status."""
 	if _record_linked_received_qty(doc, sign=sign):
 		frappe.get_doc("ASN", doc.asn).update_receipt_status()
-
-
-def on_subcontracting_order_submit(doc, method):
-	"""Store the dispatch scan code when a Subcontracting Order is submitted."""
-	del method
-
-	store_scan_code(doc, "create_subcontracting_dispatch")
-
-
-def on_subcontracting_order_cancel(doc, method=None):
-	"""Void the dispatch scan code so a cancelled order cannot be scanned."""
-	del method
-	void_scan_codes("create_subcontracting_dispatch", "Subcontracting Order", doc.name)
-
-
-def on_subcontracting_dispatch_submit(doc, method):
-	"""Store the receipt scan code when a Send to Subcontractor Stock Entry is submitted."""
-	del method
-
-	if doc.stock_entry_type != "Send to Subcontractor" or not doc.subcontracting_order:
-		return
-
-	store_scan_code(doc, SUBCONTRACTING_RECEIPT_ACTION_FROM_DISPATCH)
-
-
-def on_subcontracting_dispatch_cancel(doc, method=None):
-	"""Void the receipt scan code so a cancelled Send to Subcontractor entry cannot be scanned."""
-	del method
-
-	# Runs on every Stock Entry cancel; only a dispatch ever stored this code.
-	if doc.stock_entry_type != "Send to Subcontractor" or not doc.subcontracting_order:
-		return
-
-	void_scan_codes(SUBCONTRACTING_RECEIPT_ACTION_FROM_DISPATCH, "Stock Entry", doc.name)
