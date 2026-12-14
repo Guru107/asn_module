@@ -1596,6 +1596,42 @@ class TestMaterialGatePassScan(IntegrationTestCase):
 		self.assertEqual(flt(receipt.items[0].qty), 2)
 		assert_receipt_carries_the_asn_references(self, receipt, asn)
 
+	def test_a_job_receipt_holds_only_the_asn_lines_of_a_longer_order(self):
+		"""ERPNext v15 maps every open order line, whatever lines the ASN names."""
+		for gate_pass_mode in (False, True):
+			with self.subTest(gate_pass_mode=gate_pass_mode), with_gate_pass_mode(gate_pass_mode):
+				order = TestSubcontractingHandlers()._make_integration_subcontracting_order()
+				line = order.items[0].as_dict(no_default_fields=True)
+				for _index in range(4):
+					order.append("items", {**line, "docstatus": 1}).db_insert()
+				shipped = {order.items[1].name: 1, order.items[3].name: 2}
+				asn = create_job_asn_for_supplier(
+					supplier=order.supplier,
+					subcontracting_order=order.name,
+					header={
+						"supplier_invoice_no": f"JOB-LINES-{frappe.generate_hash(length=8)}",
+						"supplier_invoice_date": today(),
+						"vehicle_number": "MH12AB1234",
+						"supplier_invoice_amount": sum(shipped.values()) * line.rate,
+					},
+					lines=[{"subcontracting_order_item": name, "qty": qty} for name, qty in shipped.items()],
+				)
+				asn.submit()
+
+				with integration_user_context(), patch_subcontracting_incoming_rate(5):
+					created = create_gate_pass_from_asn("ASN", asn.name, {})
+					if gate_pass_mode:
+						frappe.db.set_value(
+							"Gate Pass", created["name"], "docstatus", 1, update_modified=False
+						)
+						created = create_receipt_from_gate_pass(created["name"])
+
+				receipt = frappe.get_doc("Subcontracting Receipt", created["name"])
+				self.assertEqual(
+					[(row.idx, row.subcontracting_order_item, flt(row.qty)) for row in receipt.items],
+					[(idx, name, qty) for idx, (name, qty) in enumerate(shipped.items(), start=1)],
+				)
+
 	def test_create_on_a_job_gate_pass_fills_the_receipt_gate_pass_reference_and_invoice(self):
 		_ensure_subcontracting_receipt_gate_pass_fields()
 		with with_gate_pass_mode(True):
@@ -1780,28 +1816,29 @@ class TestReceiptHelpers(IntegrationTestCase):
 		self.assertEqual(receipt.custom_challan_number, "007")
 		self.assertEqual(str(receipt.custom_challan_date), "2026-12-14")
 
-	def test_shipped_qty_skips_a_receipt_line_that_is_not_on_the_notice(self):
+	def test_shipped_qty_drops_a_receipt_line_that_is_not_on_the_notice(self):
 		asn = SimpleNamespace(
 			items=[
 				SimpleNamespace(subcontracting_order_item="", qty=1),
 				SimpleNamespace(subcontracting_order_item="FG-1", qty=2),
 			]
 		)
-		receipt = SimpleNamespace(
-			items=[
-				SimpleNamespace(
-					subcontracting_order_item="FG-OTHER", qty=9, received_qty=9, rate=3, amount=27
-				),
-				SimpleNamespace(subcontracting_order_item="FG-1", qty=9, received_qty=9, rate=4, amount=36),
-			]
+		receipt = frappe.new_doc("Subcontracting Receipt")
+		receipt.append(
+			"items",
+			{"subcontracting_order_item": "FG-OTHER", "qty": 9, "received_qty": 9, "rate": 3, "amount": 27},
+		)
+		receipt.append(
+			"items",
+			{"subcontracting_order_item": "FG-1", "qty": 9, "received_qty": 9, "rate": 4, "amount": 36},
 		)
 
 		_apply_shipped_qty_to_subcontracting_receipt(receipt, asn)
 
-		self.assertEqual(receipt.items[0].qty, 9)
-		self.assertEqual(receipt.items[1].qty, 2)
-		self.assertEqual(receipt.items[1].received_qty, 2)
-		self.assertEqual(receipt.items[1].amount, 8)
+		self.assertEqual([row.subcontracting_order_item for row in receipt.items], ["FG-1"])
+		self.assertEqual(receipt.items[0].qty, 2)
+		self.assertEqual(receipt.items[0].received_qty, 2)
+		self.assertEqual(receipt.items[0].amount, 8)
 
 	def test_shipped_qty_clears_process_loss_so_the_receipt_line_is_the_shipped_qty(self):
 		asn = SimpleNamespace(items=[SimpleNamespace(subcontracting_order_item="FG-1", qty=2)])

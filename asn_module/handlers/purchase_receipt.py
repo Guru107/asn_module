@@ -815,6 +815,10 @@ def _open_or_create_subcontracting_receipt(asn) -> dict:
 
 
 def _apply_shipped_qty_to_subcontracting_receipt(receipt, asn) -> None:
+	"""Put the Shipped Qty on each row and drop the rows the ASN does not name.
+
+	ERPNext v15's mapper ignores the line filter and maps every open order line.
+	"""
 	pending: dict[str, list] = {}
 	for row in asn.items:
 		if not row.subcontracting_order_item:
@@ -822,10 +826,11 @@ def _apply_shipped_qty_to_subcontracting_receipt(receipt, asn) -> None:
 		pending.setdefault(row.subcontracting_order_item, []).append(row)
 
 	asn_item_pairs = []
-	for receipt_item in receipt.items:
+	for receipt_item in list(receipt.items):
 		matches = pending.get(receipt_item.subcontracting_order_item) or []
 		asn_item = matches.pop(0) if matches else None
 		if not asn_item:
+			receipt.remove(receipt_item)
 			continue
 		receipt_item.qty = flt(asn_item.qty)
 		receipt_item.received_qty = flt(asn_item.qty)
