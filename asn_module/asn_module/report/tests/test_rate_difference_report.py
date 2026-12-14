@@ -4,7 +4,7 @@ from asn_module.asn_module.doctype.asn.test_asn import create_purchase_order, ma
 from asn_module.asn_module.report.asn_item_rate_difference.asn_item_rate_difference import execute
 from asn_module.tests.compat import IntegrationTestCase
 from asn_module.tests.integration.fixtures import ensure_integration_user
-from asn_module.utils.test_setup import before_tests
+from asn_module.utils.test_setup import before_tests, ensure_leaf_supplier_group
 
 
 class TestRateDifferenceReport(IntegrationTestCase):
@@ -43,9 +43,13 @@ class TestRateDifferenceReport(IntegrationTestCase):
 
 	def test_user_permission_on_supplier_hides_other_suppliers(self):
 		supplier = frappe.db.get_value("ASN", self._asn_name, "supplier")
-		other = frappe.get_doc({"doctype": "Supplier", "supplier_name": "Rate Diff Other Supplier"}).insert(
-			ignore_permissions=True
-		)
+		other = frappe.get_doc(
+			{
+				"doctype": "Supplier",
+				"supplier_name": "Rate Diff Other Supplier",
+				"supplier_group": ensure_leaf_supplier_group(),
+			}
+		).insert(ignore_permissions=True)
 		frappe.get_doc(
 			{"doctype": "User Permission", "user": self._user, "allow": "Supplier", "for_value": other.name}
 		).insert(ignore_permissions=True)
