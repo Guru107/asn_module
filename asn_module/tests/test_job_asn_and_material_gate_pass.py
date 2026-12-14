@@ -1423,7 +1423,8 @@ class TestMaterialGatePassScan(IntegrationTestCase):
 				self.assertEqual(received, expected)
 
 	def test_a_second_create_after_a_short_receipt_closed_the_asn_is_refused(self):
-		# The CI Gate Pass has no custom_gate_pass_reference, so only the ASN status stops a second receipt.
+		# Without custom_gate_pass_reference (CI) the ASN status stops a second receipt; with it (a site
+		# that has the field) the linked-receipt check refuses first. Either way no second receipt.
 		with with_gate_pass_mode(True):
 			with integration_user_context():
 				asn, gate_pass_name = self._submitted_gate_pass_for_two_lines_on_one_order_line()
@@ -1436,7 +1437,9 @@ class TestMaterialGatePassScan(IntegrationTestCase):
 
 			with (
 				integration_user_context(),
-				self.assertRaisesRegex(frappe.ValidationError, "Cannot create Purchase Receipt"),
+				self.assertRaisesRegex(
+					frappe.ValidationError, "Cannot create Purchase Receipt|already exists for Gate Pass"
+				),
 			):
 				create_receipt_from_gate_pass(gate_pass_name)
 
