@@ -643,7 +643,9 @@ def _create_subcontracting_receipt_from_gate_pass(gate_pass) -> dict:
 	asn = _load_submitted_asn_for_scan(gate_pass.asn)
 	result = _open_or_create_subcontracting_receipt(asn)
 	receipt = frappe.get_doc("Subcontracting Receipt", result["name"])
-	if _apply_gate_pass_qty_to_subcontracting_receipt(receipt, gate_pass):
+	qty_changed = _apply_gate_pass_qty_to_subcontracting_receipt(receipt, gate_pass)
+	refs_changed = _apply_gate_pass_refs_to_subcontracting_receipt(receipt, gate_pass)
+	if qty_changed or refs_changed:
 		receipt.save()
 	return result
 
@@ -676,6 +678,26 @@ def _existing_purchase_receipt(asn_name: str, gate_pass_name: str) -> dict | Non
 		"url": f"/app/purchase-receipt/{draft_name}",
 		"message": _("Existing draft Purchase Receipt {0} opened").format(draft_name),
 	}
+
+
+def _apply_gate_pass_refs_to_subcontracting_receipt(receipt, gate_pass) -> bool:
+	"""Copy the Gate Pass link, invoice and challan onto the receipt, where the site has the fields.
+
+	The Gate Pass is the source of truth, so a reopened draft takes its values over.
+	"""
+	values = {
+		"custom_gate_pass_reference": gate_pass.name,
+		"custom_invoice_number": getattr(gate_pass, "invoice_number", None),
+		"custom_invoice_date": getattr(gate_pass, "invoice_date", None),
+		"custom_challan_number": getattr(gate_pass, "challan_number", None),
+		"custom_challan_date": getattr(gate_pass, "challan_date", None),
+	}
+	changed = False
+	for fieldname, value in values.items():
+		if value and receipt.meta.has_field(fieldname) and receipt.get(fieldname) != value:
+			receipt.set(fieldname, value)
+			changed = True
+	return changed
 
 
 def _apply_gate_pass_qty_to_subcontracting_receipt(receipt, gate_pass) -> bool:
