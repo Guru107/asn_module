@@ -16,7 +16,7 @@ from asn_module.tests.integration.fixtures import (
 	integration_user_context,
 	pin_gate_pass_mode_for_tests,
 )
-from asn_module.utils.test_setup import before_tests
+from asn_module.utils.test_setup import before_tests, resolve_test_company
 
 
 class TestEndToEndFlow(IntegrationTestCase):
@@ -57,7 +57,21 @@ class TestEndToEndFlow(IntegrationTestCase):
 
 	def test_short_receipt_closes_asn_and_cancel_reopens_it(self):
 		with integration_user_context():
-			purchase_order = create_purchase_order(qty=10)
+			# A dedicated warehouse: the default is the most recently modified one, and committed
+			# open ASNs from other tests (bulk upload) pile up there and inflate In Transit.
+			warehouse = (
+				frappe.get_doc(
+					{
+						"doctype": "Warehouse",
+						"warehouse_name": f"_Test E2E Cap WH {frappe.generate_hash(length=5)}",
+						"company": resolve_test_company(),
+						"is_group": 0,
+					}
+				)
+				.insert(ignore_permissions=True)
+				.name
+			)
+			purchase_order = create_purchase_order(qty=10, warehouse=warehouse)
 			asn = make_test_asn(
 				purchase_order=purchase_order,
 				supplier_invoice_no=f"DISC-{frappe.generate_hash(length=8)}",
