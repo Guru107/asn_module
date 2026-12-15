@@ -1364,20 +1364,6 @@ class TestMaterialGatePassScan(IntegrationTestCase):
 					create_receipt_from_gate_pass(gate_pass_name)
 				self.assertIn(expected, str(raised.exception))
 
-	def test_saving_a_gate_pass_with_two_rows_on_one_asn_line_is_refused(self):
-		with with_gate_pass_mode(True), integration_user_context():
-			_asn, gate_pass_name = self._submitted_gate_pass_for_two_lines_on_one_order_line(submit=False)
-			gate_pass = frappe.get_doc("Gate Pass", gate_pass_name)
-			first_row, second_row = gate_pass.items
-			# What the desk's Duplicate row leaves behind.
-			second_row.asn_item = first_row.asn_item
-			with self.assertRaises(frappe.ValidationError) as raised:
-				gate_pass.save(ignore_permissions=True)
-
-		self.assertIn(
-			f"Gate Pass rows 1 and 2 are both on ASN Item {first_row.asn_item}", str(raised.exception)
-		)
-
 	def _assert_submit_refused(self, gate_pass: Document, message: str) -> str:
 		# run_method, not submit(): CI's stand-in Gate Pass is not submittable.
 		with self.assertRaises(frappe.ValidationError) as raised:
@@ -1411,6 +1397,12 @@ class TestMaterialGatePassScan(IntegrationTestCase):
 				gate_pass.asn = None
 				gate_pass.items.pop(0)
 				gate_pass.run_method("before_submit")
+			with self.subTest("repeated line saves but is not submitted"):
+				gate_pass = frappe.get_doc("Gate Pass", name)
+				# What the desk's Duplicate row leaves behind.
+				gate_pass.append("items", gate_pass.items[1].as_dict(no_default_fields=True))
+				gate_pass.save(ignore_permissions=True)
+				self._assert_submit_refused(gate_pass, "Row 3:")
 
 	def test_a_job_gate_pass_must_match_its_asn_to_be_submitted(self):
 		with with_gate_pass_mode(True), integration_user_context(), patch_subcontracting_incoming_rate(5):

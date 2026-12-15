@@ -590,23 +590,6 @@ def on_gate_pass_submit(doc, method=None):
 	store_scan_code(doc, GATE_PASS_RECEIPT_ACTION)
 
 
-def refuse_repeated_asn_item(doc, method=None) -> None:
-	"""Refuse two Gate Pass rows on one ASN line: the desk's Duplicate row copies ``asn_item``."""
-	del method
-	row_idx_by_asn_item = {}
-	for row in doc.get("items") or []:
-		asn_item = row.get("asn_item")
-		if not asn_item:
-			continue
-		if asn_item in row_idx_by_asn_item:
-			frappe.throw(
-				_("Gate Pass rows {0} and {1} are both on ASN Item {2}. Remove row {1}.").format(
-					row_idx_by_asn_item[asn_item], row.idx, asn_item
-				)
-			)
-		row_idx_by_asn_item[asn_item] = row.idx
-
-
 def refuse_gate_pass_that_differs_from_asn(doc, method=None) -> None:
 	"""Refuse to submit a Gate Pass whose lines or quantities are not exactly its ASN's.
 

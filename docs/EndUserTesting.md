@@ -340,7 +340,7 @@ As System Manager turn **ASN Settings > Gate Pass Mode** on.
 | 7-1 | Supplier A submits an ASN on **PO-4** (ITEM-A 20, ITEM-B 10), vehicle `MH12GP0001`, invoice `INV-A-GP1`. Call it **ASN-GP1** | Submitted | |
 | 7-2 | As `stores.user@test`, scan ASN-GP1 | "Gate Pass <GP> created from ASN ASN-GP1". Draft Gate Pass: Entry Type Gate In, Gate Pass Type Material, Document Reference Purchase Order, Reference Number PO-4, Company, Supplier A, vehicle, Invoice Number/Date and Challan Number/Date = the supplier invoice, ASN = ASN-GP1. Rows in the **Purchase Order Items** table: Qty (PO line qty), Receive Qty = Shipped Qty (Pending Qty is hidden); ASN Item visible when you open a row | |
 | 7-3 | Scan ASN-GP1 again | "Existing Gate Pass <GP> opened" | |
-| 7-4 | Look at the form and open row 1 | No **Get Items** button. No Add Row under either table. The row form has no Duplicate, Insert Above or Insert Below. (The server also refuses two rows on one ASN line, "Gate Pass rows 1 and 2 are both on ASN Item <ID>. Remove row 2.", but only an API or import save can get there) | |
+| 7-4 | Look at the form and open row 1 | No **Get Items** button. No Add Row under either table. The row form has no Duplicate, Insert Above or Insert Below. (Only an API or import save can put two rows on one ASN line. It saves, and Submit refuses it: "Row 2: <item> is not on the ASN, or repeats a row above. Remove it.") | |
 | 7-5 | Submit. Print with **Gate Pass Scan Code** | Submitted; the Scan Code field is filled. The print shows the barcode only | |
 | 7-6 | Scan the Gate Pass code | "Purchase Receipt <PR> created from Gate Pass <GP>". Qty from each row's Receive Qty, ASN = ASN-GP1 | |
 | 7-7 | Scan the Gate Pass code again | "Existing Purchase Receipt <PR> opened" | |
