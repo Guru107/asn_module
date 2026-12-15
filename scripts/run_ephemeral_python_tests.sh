@@ -100,6 +100,14 @@ fi
 set +e
 "${run_tests_cmd[@]}"
 test_exit=$?
+# Frappe 16.66 saves the data as .coverage.<suffix>; the gate and cleanup below read .coverage.
+if [ "${CI:-}" = "true" ]; then
+	for coverage_dir in "$BENCH_ROOT/sites/$SITE_NAME" "$BENCH_ROOT/sites" "$BENCH_ROOT"; do
+		if compgen -G "$coverage_dir/.coverage.*" >/dev/null; then
+			COVERAGE_FILE="$coverage_dir/.coverage" COVERAGE_RCFILE="$APP_ROOT/pyproject.toml" "$BENCH_ROOT/env/bin/python" -m coverage combine "$coverage_dir"
+		fi
+	done
+fi
 set -e
 
 if [ $test_exit -ne 0 ]; then
