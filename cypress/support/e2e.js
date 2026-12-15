@@ -3,6 +3,17 @@
 // eslint-disable-next-line import/no-unresolved
 require("../../../frappe/cypress/support/e2e.js");
 
+// Frappe 16.63+ loads Desk lists and link searches with the HTTP method QUERY. Cypress 13, which
+// Frappe installs, proxies through Node 18 and answers QUERY with 400, so send GET in tests.
+// Not POST: Frappe refuses it on frappe.client.validate_link_and_fetch.
+Cypress.on("window:before:load", (win) => {
+	win.document.addEventListener("DOMContentLoaded", () => {
+		win.$?.ajaxPrefilter((options) => {
+			if (options.type === "QUERY") options.type = "GET";
+		});
+	});
+});
+
 Cypress.Commands.add("call_api", (method, args = {}) => {
 	const hasArgs = Object.keys(args || {}).length > 0;
 	return cy
