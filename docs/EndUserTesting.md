@@ -350,7 +350,7 @@ As System Manager turn **ASN Settings > Gate Pass Mode** on.
 | 7-9 | Submit **ASN-GP2** on **PO-5**. Scan it, submit the Gate Pass, then cancel the Gate Pass. Scan the Gate Pass code | "This scan code is not valid for scanning." (title "Scan not allowed") | |
 | 7-10 | Scan ASN-GP2 again | "Gate Pass <new GP> created from ASN ASN-GP2": the cancelled one is ignored | |
 | 7-11 | On the 7-10 draft, set ITEM-B Receive Qty to 0, save, then Submit | It saves. Submit is refused: "This Gate Pass must match ASN ASN-GP2." and "Row 2: ITEM-B has qty 0.0, the ASN has 10.0." (title "Gate Pass Differs From Its ASN") | |
-| 7-11a | Delete the ITEM-B row, save, then Submit | Refused: "ASN row 2: ITEM-B, qty 10.0, is missing." | |
+| 7-11a | Delete the ITEM-B row, save, then Submit | Refused: "ASN row 2: ITEM-B, qty 10.0, is missing." then "To bring a missing line back, delete this Gate Pass and scan the ASN again." | |
 | 7-11b | Cancel is not offered on a draft, so delete this Gate Pass and scan ASN-GP2 again. Submit the new one, scan its code, delete the ITEM-B row on the draft receipt, submit the receipt | Gate Pass submitted. ASN-GP2 **Closed**, ITEM-B Discrepancy Qty 10: a shortage is recorded on the receipt | |
 | 7-12 | With mode on, submit **ASN-GP3** on **PO-6** and scan it (draft Gate Pass). Turn mode **off** and scan ASN-GP3 | "Purchase Receipt <PR> created from ASN ASN-GP3", built from the shipped qty. The draft Gate Pass is left as it is | |
 | 7-12a | Turn mode back on and scan ASN-GP3 | "Existing draft Purchase Receipt <PR> opened": no Gate Pass is used while a draft receipt exists | |

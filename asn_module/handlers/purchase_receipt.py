@@ -649,6 +649,9 @@ def refuse_gate_pass_that_differs_from_asn(doc, method=None) -> None:
 				asn_line.idx, asn_line.item_code, flt(asn_line.qty)
 			)
 		)
+	if asn_lines:
+		# ``asn_item`` is read-only, so a deleted row cannot be added back by hand.
+		problems.append(_("To bring a missing line back, delete this Gate Pass and scan the ASN again."))
 	if problems:
 		frappe.throw(
 			"<br>".join([_("This Gate Pass must match ASN {0}.").format(doc.asn), *problems]),

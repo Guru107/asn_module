@@ -1378,11 +1378,12 @@ class TestMaterialGatePassScan(IntegrationTestCase):
 			f"Gate Pass rows 1 and 2 are both on ASN Item {first_row.asn_item}", str(raised.exception)
 		)
 
-	def _assert_submit_refused(self, gate_pass: Document, message: str) -> None:
+	def _assert_submit_refused(self, gate_pass: Document, message: str) -> str:
 		# run_method, not submit(): CI's stand-in Gate Pass is not submittable.
 		with self.assertRaises(frappe.ValidationError) as raised:
 			gate_pass.run_method("before_submit")
 		self.assertIn(message, str(raised.exception))
+		return str(raised.exception)
 
 	def test_a_material_gate_pass_must_match_its_asn_to_be_submitted(self):
 		with with_gate_pass_mode(True), integration_user_context():
@@ -1393,11 +1394,13 @@ class TestMaterialGatePassScan(IntegrationTestCase):
 				gate_pass = frappe.get_doc("Gate Pass", name)
 				gate_pass.items[1].receive_qty = 5
 				gate_pass.run_method("validate")
-				self._assert_submit_refused(gate_pass, "has qty 5.0, the ASN has 6.0")
+				refusal = self._assert_submit_refused(gate_pass, "has qty 5.0, the ASN has 6.0")
+				self.assertNotIn("scan the ASN again", refusal)
 			with self.subTest("missing line"):
 				gate_pass = frappe.get_doc("Gate Pass", name)
 				gate_pass.items.pop(0)
-				self._assert_submit_refused(gate_pass, "ASN row 1:")
+				refusal = self._assert_submit_refused(gate_pass, "ASN row 1:")
+				self.assertIn("delete this Gate Pass and scan the ASN again", refusal)
 			with self.subTest("line not on the ASN"):
 				gate_pass = frappe.get_doc("Gate Pass", name)
 				extra = gate_pass.items[1].as_dict(no_default_fields=True)
