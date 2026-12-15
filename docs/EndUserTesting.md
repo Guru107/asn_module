@@ -400,7 +400,7 @@ Needs S-3 and **SCO-2** with its raw material sent to the supplier (Send to Subc
 | 8-15 | Turn Gate Pass Mode on. On the portal, Supplier A submits a Job ASN on SCO-2 (**ASN-J2**). Scan it | "Gate Pass <GP> created from ASN ASN-J2". Draft Gate Pass: Entry Type Gate In, Gate Pass Type Job, Document Reference Subcontracting Order, Reference Number SCO-2, Company, Supplier A, vehicle, Invoice No/Date and Challan No/Date = the supplier invoice, ASN = ASN-J2. Lines are in the **Items** table (fieldname `item`), not **Purchase Order Items**: FG-JOB, Subcontracting Order Item, Qty = Shipped Qty (Pending Qty is hidden). Get Items is hidden and rows cannot be added | |
 | 8-15a | Scan ASN-J2 again | "Existing Gate Pass <GP> opened" | |
 | 8-15b | On that draft, change the line's Qty and Submit. Then put the Qty back | Refused: "Row 1: FG-JOB has qty <new>, the ASN has <Shipped Qty>." | |
-| 8-16 | Fill any fields your site's Gate Pass marks mandatory, submit it, scan its code | "Subcontracting Receipt <SCR> created from ASN ASN-J2" (names the ASN). Qty from the Gate Pass line, ASN = ASN-J2 | |
+| 8-16 | Fill any fields your site's Gate Pass marks mandatory, submit it, scan its code | "Subcontracting Receipt <SCR> created from ASN ASN-J2" (names the ASN). Qty = Shipped Qty, ASN = ASN-J2 | |
 | 8-16a | Scan the Gate Pass code again | "Existing Subcontracting Receipt <SCR> opened" | |
 | 8-17 | Submit the Subcontracting Receipt, then scan the Gate Pass code | ASN-J2 **Received**. The scan creates nothing new: it opens the submitted receipt with "Existing Subcontracting Receipt <name> opened" | |
 

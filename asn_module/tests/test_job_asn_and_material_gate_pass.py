@@ -23,7 +23,6 @@ from asn_module.handlers.gate_pass_create import create_from_gate_pass
 from asn_module.handlers.purchase_invoice import create_from_purchase_receipt
 from asn_module.handlers.purchase_receipt import (
 	ASN_GATE_PASS_SCAN_ACTION,
-	_apply_gate_pass_qty_to_subcontracting_receipt,
 	_apply_gate_pass_refs_to_subcontracting_receipt,
 	_apply_shipped_qty_to_subcontracting_receipt,
 	_get_single_purchase_order,
@@ -1232,23 +1231,6 @@ class TestMaterialGatePassScan(IntegrationTestCase):
 		self.assertEqual(second["name"], first["name"])
 		self.assertEqual(frappe.db.count("Subcontracting Receipt", {"asn": asn.name, "docstatus": 0}), 1)
 
-	def test_create_from_gate_pass_uses_receive_qty_at_the_gate(self):
-		with with_gate_pass_mode(True):
-			with integration_user_context():
-				_purchase_order, asn = self._submitted_material_asn()
-				code = get_or_create_scan_code(ASN_GATE_PASS_SCAN_ACTION, "ASN", asn.name)
-				opened = dispatch(code=code, device_info="gate-pass-receive-qty")
-				gp_item = (frappe.get_doc("Gate Pass", opened["name"]).items or [None])[0]
-				self.assertIsNotNone(gp_item)
-				self.assertEqual(flt(gp_item.receive_qty), 2)
-				frappe.db.set_value("Gate Pass Item", gp_item.name, "receive_qty", 1, update_modified=False)
-				frappe.db.set_value("Gate Pass", opened["name"], "docstatus", 1, update_modified=False)
-				created = create_receipt_from_gate_pass(opened["name"])
-
-		receipt = frappe.get_doc("Purchase Receipt", created["name"])
-		self.assertEqual(flt(receipt.items[0].qty), 1)
-		self.assertEqual(flt(receipt.items[0].received_qty), 1)
-
 	def _submitted_gate_pass_for_two_lines_on_one_order_line(
 		self, submit: bool = True
 	) -> tuple[Document, str]:
@@ -1301,30 +1283,17 @@ class TestMaterialGatePassScan(IntegrationTestCase):
 
 		self._assert_each_asn_line_gets_its_own_qty(asn, frappe.get_doc("Purchase Receipt", created["name"]))
 
-	def test_a_line_left_at_zero_at_the_gate_does_not_shift_qty_onto_it(self):
+	def test_a_row_deleted_on_the_receipt_does_not_shift_qty_onto_another_asn_line(self):
 		with with_gate_pass_mode(True):
 			with integration_user_context():
 				asn, gate_pass_name = self._submitted_gate_pass_for_two_lines_on_one_order_line()
-				first_row = frappe.get_doc("Gate Pass", gate_pass_name).items[0]
-				frappe.db.set_value("Gate Pass Item", first_row.name, "receive_qty", 0, update_modified=False)
 				created = create_receipt_from_gate_pass(gate_pass_name)
 
 		receipt = frappe.get_doc("Purchase Receipt", created["name"])
-		self.assertEqual([flt(row.qty) for row in receipt.items], [6])
-		with patch("asn_module.handlers.purchase_receipt.store_scan_code"):
-			receipt.submit()
-		received = [flt(frappe.db.get_value("ASN Item", row.name, "received_qty")) for row in asn.items]
-		self.assertEqual(received, [0, 6])
-
-	def test_a_row_deleted_at_the_gate_does_not_shift_qty_onto_another_asn_line(self):
-		with with_gate_pass_mode(True):
-			with integration_user_context():
-				asn, gate_pass_name = self._submitted_gate_pass_for_two_lines_on_one_order_line()
-				first_row = frappe.get_doc("Gate Pass", gate_pass_name).items[0]
-				frappe.db.delete("Gate Pass Item", first_row.name)
-				created = create_receipt_from_gate_pass(gate_pass_name)
-
-		receipt = frappe.get_doc("Purchase Receipt", created["name"])
+		# Stores delete the first row on the draft; the desk renumbers the rest.
+		receipt.items.pop(0)
+		receipt.items[0].idx = 1
+		receipt.save(ignore_permissions=True)
 		mapping = json.loads(receipt.asn_items)
 		self.assertEqual(
 			[(flt(row.qty), mapping[row.name]["asn_item_name"]) for row in receipt.items],
@@ -1345,24 +1314,6 @@ class TestMaterialGatePassScan(IntegrationTestCase):
 				created = create_receipt_from_gate_pass(gate_pass_name)
 
 		self._assert_each_asn_line_gets_its_own_qty(asn, frappe.get_doc("Purchase Receipt", created["name"]))
-
-	def test_a_gate_pass_row_naming_a_foreign_or_repeated_asn_line_is_refused(self):
-		with with_gate_pass_mode(True), integration_user_context():
-			for case in ("foreign", "repeated"):
-				asn, gate_pass_name = self._submitted_gate_pass_for_two_lines_on_one_order_line()
-				first_row, second_row = frappe.get_doc("Gate Pass", gate_pass_name).items
-				asn_item = first_row.asn_item if case == "repeated" else "NOT-AN-ASN-ITEM"
-				expected = (
-					f"row 2: ASN Item {asn_item} is already on row 1"
-					if case == "repeated"
-					else f"row 2: ASN Item {asn_item} is not on ASN {asn.name}"
-				)
-				frappe.db.set_value(
-					"Gate Pass Item", second_row.name, "asn_item", asn_item, update_modified=False
-				)
-				with self.subTest(case), self.assertRaises(frappe.ValidationError) as raised:
-					create_receipt_from_gate_pass(gate_pass_name)
-				self.assertIn(expected, str(raised.exception))
 
 	def _assert_submit_refused(self, gate_pass: Document, message: str) -> str:
 		# run_method, not submit(): CI's stand-in Gate Pass is not submittable.
@@ -1423,22 +1374,20 @@ class TestMaterialGatePassScan(IntegrationTestCase):
 				gate_pass.append("item", gate_pass.item[0].as_dict(no_default_fields=True))
 				self._assert_submit_refused(gate_pass, "Row 2:")
 
-	def test_a_row_added_at_the_gate_is_refused_only_when_the_asn_lines_are_full(self):
-		# Row 2 receives 6 (its line full) or 5 (room for the extra 1 at the gate).
+	def test_a_row_added_on_the_receipt_is_refused_only_when_the_asn_lines_are_full(self):
+		# Row 2 receives 6 (its line full) or 5 (room for the extra 1 on the added row).
 		for second_row_qty, expected in ((6, None), (5, [4, 6])):
 			with self.subTest(second_row_qty=second_row_qty):
 				with with_gate_pass_mode(True), integration_user_context():
 					asn, gate_pass_name = self._submitted_gate_pass_for_two_lines_on_one_order_line()
-					gate_pass = frappe.get_doc("Gate Pass", gate_pass_name)
-					frappe.db.set_value(
-						"Gate Pass Item", gate_pass.items[1].name, "receive_qty", second_row_qty
-					)
-					extra = gate_pass.items[1].as_dict(no_default_fields=True)
-					extra.update(asn_item=None, receive_qty=1)
-					gate_pass.append("items", extra).db_insert()
 					created = create_receipt_from_gate_pass(gate_pass_name)
 
 				receipt = frappe.get_doc("Purchase Receipt", created["name"])
+				receipt.items[1].qty = receipt.items[1].received_qty = second_row_qty
+				extra = receipt.items[1].as_dict(no_default_fields=True, no_child_table_fields=True)
+				extra.update(qty=1, received_qty=1)
+				receipt.append("items", extra)
+				receipt.save(ignore_permissions=True)
 				self.assertEqual([flt(row.qty) for row in receipt.items], [4, second_row_qty, 1])
 				with patch("asn_module.handlers.purchase_receipt.store_scan_code"):
 					if expected is None:
@@ -1458,11 +1407,13 @@ class TestMaterialGatePassScan(IntegrationTestCase):
 		with with_gate_pass_mode(True):
 			with integration_user_context():
 				asn, gate_pass_name = self._submitted_gate_pass_for_two_lines_on_one_order_line()
-				first_row = frappe.get_doc("Gate Pass", gate_pass_name).items[0]
-				frappe.db.set_value("Gate Pass Item", first_row.name, "receive_qty", 0, update_modified=False)
 				created = create_receipt_from_gate_pass(gate_pass_name)
+			# Stores count the first line short on the receipt.
+			receipt = frappe.get_doc("Purchase Receipt", created["name"])
+			receipt.items[0].qty = receipt.items[0].received_qty = 1
+			receipt.save(ignore_permissions=True)
 			with patch("asn_module.handlers.purchase_receipt.store_scan_code"):
-				frappe.get_doc("Purchase Receipt", created["name"]).submit()
+				receipt.submit()
 			self.assertEqual(frappe.db.get_value("ASN", asn.name, "status"), "Closed")
 
 			with (
@@ -1612,8 +1563,6 @@ class TestMaterialGatePassScan(IntegrationTestCase):
 				self.assertEqual(frappe.db.count("Subcontracting Receipt", {"asn": asn.name}), 0)
 				with self.assertRaises(frappe.ValidationError):
 					create_receipt_from_gate_pass(opened["name"])
-				line_name = frappe.db.get_value("Gate Pass Item Table", {"parent": opened["name"]}, "name")
-				frappe.db.set_value("Gate Pass Item Table", line_name, "qty", 2, update_modified=False)
 				frappe.db.set_value("Gate Pass", opened["name"], "docstatus", 1, update_modified=False)
 				reopened = dispatch(code=code, device_info="job-gate-pass-after-submit")
 				self.assertEqual(reopened["name"], opened["name"])
@@ -1623,7 +1572,7 @@ class TestMaterialGatePassScan(IntegrationTestCase):
 		receipt = frappe.get_doc("Subcontracting Receipt", created["name"])
 		self.assertEqual(receipt.docstatus, 0)
 		self.assertEqual(receipt.asn, asn.name)
-		self.assertEqual(flt(receipt.items[0].qty), 2)
+		self.assertEqual(flt(receipt.items[0].qty), 1)
 		assert_receipt_carries_the_asn_references(self, receipt, asn)
 
 	def test_a_second_create_keeps_the_qty_saved_on_the_draft_subcontracting_receipt(self):
@@ -1936,7 +1885,8 @@ class TestReceiptHelpers(IntegrationTestCase):
 				)
 			)
 
-	def test_stamp_keeps_the_quantity_received_at_the_gate(self):
+	def test_stamp_keeps_the_qty_already_on_the_receipt(self):
+		# Stores lowered the qty to 8 on the unsaved receipt Create opened.
 		pr_item = SimpleNamespace(
 			purchase_order_item="POI-1",
 			qty=8,
@@ -1986,7 +1936,7 @@ class TestReceiptHelpers(IntegrationTestCase):
 			],
 		)
 		gate_pass_row = SimpleNamespace(
-			name="GPI-1", idx=1, purchase_order_item="POI-1", receive_qty=8, asn_item="ASNI-1"
+			name="GPI-1", idx=1, purchase_order_item="POI-1", receive_qty=10, asn_item="ASNI-1"
 		)
 		gate_pass = SimpleNamespace(get=lambda field: [gate_pass_row] if field == "items" else None)
 		with (
@@ -2005,27 +1955,3 @@ class TestReceiptHelpers(IntegrationTestCase):
 		self.assertEqual(pr_item.qty, 8)
 		self.assertEqual(pr_item.batch_no, "BATCH")
 		self.assertEqual(pr_item.serial_no, "SER")
-
-	def test_arriving_qty_is_read_from_the_items_table(self):
-		items_field = SimpleNamespace(fieldtype="Table", options="Gate Pass Items")
-		gate_pass = SimpleNamespace(
-			meta=SimpleNamespace(get_field=lambda name: items_field if name == "items" else None),
-			get=lambda name: (
-				[SimpleNamespace(subcontracting_order_item="FG-1", qty=3)] if name == "items" else []
-			),
-		)
-		receipt = SimpleNamespace(
-			items=[SimpleNamespace(subcontracting_order_item="FG-1", qty=1, received_qty=1, rate=4, amount=4)]
-		)
-		child_meta = SimpleNamespace(
-			fields=[
-				SimpleNamespace(fieldname="subcontracting_order_item"),
-				SimpleNamespace(fieldname="qty"),
-			]
-		)
-		with patch("asn_module.handlers.purchase_receipt.frappe.get_meta", return_value=child_meta):
-			changed = _apply_gate_pass_qty_to_subcontracting_receipt(receipt, gate_pass)
-
-		self.assertTrue(changed)
-		self.assertEqual(receipt.items[0].qty, 3)
-		self.assertEqual(receipt.items[0].received_qty, 3)
