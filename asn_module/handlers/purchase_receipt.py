@@ -327,7 +327,7 @@ def _pair_unmapped_rows(doc, order_line_field: str = "purchase_order_item") -> N
 
 	A line's room is its qty less what this receipt's rows already deliver on it: by now
 	refuse_repeat_asn_booking has refused an ASN another receipt booked, so no line holds
-	received qty. A row whose order line has no room left (one added at the gate) is refused.
+	received qty. A row whose order line has no room left (one added to the receipt) is refused.
 	"""
 	if not getattr(doc, "asn", None) or getattr(doc, "is_return", 0):
 		return
@@ -370,8 +370,8 @@ def _pair_unmapped_rows(doc, order_line_field: str = "purchase_order_item") -> N
 			continue
 		# A line no row of this receipt holds has room; sharing a line with room is fine, since
 		# linked recording sums every row mapped to it.
-		# shortcut: a split line the gate skipped can still be picked; read the amended_from map
-		# if amended gate-pass receipts start landing on the wrong line.
+		# shortcut: a split line the receipt left out can still be picked; read the amended_from map
+		# if amended receipts start landing on the wrong line.
 		asn_item = min(lines, key=lambda line: (room(line) <= 0, line.name in delivered_by_line))
 		if room(asn_item) <= 0:
 			frappe.throw(
@@ -529,7 +529,7 @@ def _reopen_uncancelled_gate_pass(asn) -> dict | None:
 
 
 def _job_line_table(gate_pass) -> tuple[str | None, set[str]]:
-	"""The child table Create copies onto a Subcontracting Receipt.
+	"""The child table that holds a Job Gate Pass's lines.
 
 	Staging keeps job lines on ``item``. A site that only has ``items`` still
 	receives the lines when that table can name a Subcontracting Order line.
@@ -590,21 +590,56 @@ def on_gate_pass_submit(doc, method=None):
 	store_scan_code(doc, GATE_PASS_RECEIPT_ACTION)
 
 
-def refuse_repeated_asn_item(doc, method=None) -> None:
-	"""Refuse two Gate Pass rows on one ASN line: the desk's Duplicate row copies ``asn_item``."""
+def refuse_gate_pass_that_differs_from_asn(doc, method=None) -> None:
+	"""Refuse to submit a Gate Pass whose lines or quantities are not exactly its ASN's.
+
+	A Material row names its ASN line in ``asn_item``; a Job row names the Subcontracting
+	Order line, which an ASN carries once.
+	"""
 	del method
-	row_idx_by_asn_item = {}
-	for row in doc.get("items") or []:
-		asn_item = row.get("asn_item")
-		if not asn_item:
-			continue
-		if asn_item in row_idx_by_asn_item:
-			frappe.throw(
-				_("Gate Pass rows {0} and {1} are both on ASN Item {2}. Remove row {1}.").format(
-					row_idx_by_asn_item[asn_item], row.idx, asn_item
+	if not doc.get("asn"):
+		return
+	asn_lines = {
+		line.subcontracting_order_item or line.name: line
+		for line in frappe.get_all(
+			"ASN Item",
+			filters={"parent": doc.asn, "parenttype": "ASN"},
+			fields=["name", "idx", "item_code", "qty", "subcontracting_order_item"],
+			order_by="idx",
+		)
+	}
+	problems = []
+	for row in (doc.get("items") or []) + (doc.get("item") or []):
+		order_line = row.get("subcontracting_order_item")
+		asn_line = asn_lines.pop(order_line or row.get("asn_item"), None)
+		if not asn_line:
+			problems.append(
+				_("Row {0}: {1} is not on the ASN, or repeats a row above. Remove it.").format(
+					row.idx, row.item_code
 				)
 			)
-		row_idx_by_asn_item[asn_item] = row.idx
+			continue
+		qty = flt(row.qty) if order_line else gate_pass_receive_qty(row)
+		if flt_qty(qty - flt(asn_line.qty)):
+			problems.append(
+				_("Row {0}: {1} has qty {2}, the ASN has {3}.").format(
+					row.idx, row.item_code, qty, flt(asn_line.qty)
+				)
+			)
+	for asn_line in asn_lines.values():
+		problems.append(
+			_("ASN row {0}: {1}, qty {2}, is missing.").format(
+				asn_line.idx, asn_line.item_code, flt(asn_line.qty)
+			)
+		)
+	if asn_lines:
+		# ``asn_item`` is read-only, so a deleted row cannot be added back by hand.
+		problems.append(_("To bring a missing line back, delete this Gate Pass and scan the ASN again."))
+	if problems:
+		frappe.throw(
+			"<br>".join([_("This Gate Pass must match ASN {0}.").format(doc.asn), *problems]),
+			title=_("Gate Pass Differs From Its ASN"),
+		)
 
 
 def on_gate_pass_cancel(doc, method=None):
@@ -644,11 +679,11 @@ def _create_purchase_receipt_from_gate_pass(gate_pass) -> dict:
 def _create_subcontracting_receipt_from_gate_pass(gate_pass) -> dict:
 	# A Received or Closed ASN takes no further receipt, whichever path filled it.
 	asn = _load_submitted_asn_for_scan(gate_pass.asn)
+	# The receipt holds the Shipped Qty, which a submitted Gate Pass matches. Its qty is left alone,
+	# so a shortage stores saved on a reopened draft is kept.
 	result = _open_or_create_subcontracting_receipt(asn)
 	receipt = frappe.get_doc("Subcontracting Receipt", result["name"])
-	qty_changed = _apply_gate_pass_qty_to_subcontracting_receipt(receipt, gate_pass)
-	refs_changed = _apply_gate_pass_refs_to_subcontracting_receipt(receipt, gate_pass)
-	if qty_changed or refs_changed:
+	if _apply_gate_pass_refs_to_subcontracting_receipt(receipt, gate_pass):
 		receipt.save()
 	return result
 
@@ -703,28 +738,6 @@ def _apply_gate_pass_refs_to_subcontracting_receipt(receipt, gate_pass) -> bool:
 	return changed
 
 
-def _apply_gate_pass_qty_to_subcontracting_receipt(receipt, gate_pass) -> bool:
-	"""Copy arriving qty from the job line table onto the receipt."""
-	table_field, _child_fields = _job_line_table(gate_pass)
-	qty_by_line = {}
-	for row in (gate_pass.get(table_field) if table_field else []) or []:
-		line_name = getattr(row, "subcontracting_order_item", None)
-		if line_name and flt(row.qty) > 0:
-			qty_by_line[line_name] = flt(row.qty)
-	if not qty_by_line:
-		return False
-	changed = False
-	for item in receipt.items:
-		qty = qty_by_line.get(item.subcontracting_order_item)
-		if qty is None:
-			continue
-		item.qty = qty
-		item.received_qty = qty
-		item.amount = flt(qty) * flt(item.rate)
-		changed = True
-	return changed
-
-
 def stamp_receipt_built_by_gate_pass(doc, method=None) -> None:
 	"""Stamp the ASN onto a receipt the Gate Pass Create action has already mapped.
 
@@ -744,8 +757,8 @@ def stamp_receipt_built_by_gate_pass(doc, method=None) -> None:
 		return
 	asn = frappe.get_doc("ASN", asn_name)
 	if doc.doctype == "Purchase Receipt":
-		# Create on the Gate Pass already mapped the quantity received at the gate.
-		# Keep that quantity. The ASN still supplies the link, invoice, batch, and serial.
+		# Create on the Gate Pass already mapped each row's qty, and stores may have lowered it
+		# before this first save. Keep it. The ASN supplies the link, invoice, batch, and serial.
 		_apply_asn_fields(doc, asn, gate_pass=frappe.get_doc("Gate Pass", gate_pass_name))
 		return
 	doc.meta = frappe.get_meta(doc.doctype)
@@ -870,7 +883,7 @@ def _unique(values: list[str]) -> list[str]:
 
 
 def _apply_asn_fields(pr, asn, *, gate_pass=None) -> None:
-	"""Stamp the ASN onto a receipt. With a Gate Pass, keep the qty received at the gate."""
+	"""Stamp the ASN onto a receipt. With a Gate Pass, keep the qty already on the receipt's rows."""
 	pr.supplier = asn.supplier
 	if not getattr(pr, "supplier_name", None):
 		pr.supplier_name = getattr(asn, "supplier_name", None) or asn.supplier
@@ -891,7 +904,11 @@ def _apply_asn_fields(pr, asn, *, gate_pass=None) -> None:
 			asn_items_by_po_item.setdefault(asn_item.purchase_order_item, []).append(asn_item)
 	else:
 		# Receipt rows are already one per Gate Pass row; cloning would copy one row's qty.
-		asn_line_by_gate_row = _asn_lines_received_at_gate(asn, gate_pass)
+		# Each Gate Pass row names its ASN line, so reordering rows moves no qty.
+		asn_lines = {asn_item.name: asn_item for asn_item in asn.items}
+		asn_line_by_gate_row = {
+			row.name: asn_lines.get(getattr(row, "asn_item", None)) for row in gate_pass.get("items") or []
+		}
 
 	# Row names do not exist until insert, so the map is stamped afterwards, keyed by
 	# name: the desk renumbers rows (idx) when a draft is edited, which would silently
@@ -916,49 +933,6 @@ def _apply_asn_fields(pr, asn, *, gate_pass=None) -> None:
 		asn_item_pairs.append((pr_item, asn_item))
 
 	pr._asn_item_pairs = asn_item_pairs
-
-
-def _asn_lines_received_at_gate(asn, gate_pass) -> dict:
-	"""ASN line of each Gate Pass row that has Receive Qty, keyed by the row name.
-
-	Each row names its ASN line in ``asn_item``, so deleting or reordering rows moves no qty.
-	A row without one (added at the gate) pairs with no ASN line.
-	"""
-	asn_lines = {asn_item.name: asn_item for asn_item in asn.items}
-	rows = gate_pass.get("items") or []
-	# shortcut: a Gate Pass saved before asn_item existed pairs the k-th row on an order line
-	# with the k-th ASN line on it, so edited rows shift qty; drop once none of those is open.
-	by_position = {}
-	if not any(getattr(row, "asn_item", None) for row in rows):
-		for asn_item in asn.items:
-			by_position.setdefault(asn_item.purchase_order_item, []).append(asn_item)
-	received = {}
-	row_idx_by_asn_item = {}
-	for row in rows:
-		asn_item_name = getattr(row, "asn_item", None)
-		if asn_item_name:
-			if asn_item_name not in asn_lines:
-				frappe.throw(
-					_("Gate Pass {0} row {1}: ASN Item {2} is not on ASN {3}.").format(
-						gate_pass.name, row.idx, asn_item_name, asn.name
-					)
-				)
-			if asn_item_name in row_idx_by_asn_item:
-				frappe.throw(
-					_("Gate Pass {0} row {1}: ASN Item {2} is already on row {3}.").format(
-						gate_pass.name, row.idx, asn_item_name, row_idx_by_asn_item[asn_item_name]
-					)
-				)
-			row_idx_by_asn_item[asn_item_name] = row.idx
-			asn_item = asn_lines[asn_item_name]
-		else:
-			siblings = by_position.get(row.purchase_order_item)
-			if not siblings:
-				continue
-			asn_item = siblings.pop(0)
-		if gate_pass_receive_qty(row) > 0:
-			received[row.name] = asn_item
-	return received
 
 
 def stamp_asn_item_mapping(doc, method=None) -> None:

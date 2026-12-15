@@ -27,7 +27,7 @@ A site-wide switch, off unless the site turns it on. It is read when the ASN bar
 _Avoid_: a per-ASN flag, a Gate Pass Type
 
 **Gate Pass**:
-The security record of the vehicle at the gate. In Gate Pass Mode the supplier-invoice barcode opens it as a draft, with the Purchase Order or Subcontracting Order as its reference. Its own barcode, drawn from the Scan Code it stores once submitted, opens the receipt: a Purchase Receipt for Material, a Subcontracting Receipt for Job.
+The security record of the vehicle at the gate. In Gate Pass Mode the supplier-invoice barcode opens it as a draft, with the Purchase Order or Subcontracting Order as its reference. Its own barcode, drawn from the Scan Code it stores once submitted, opens the receipt: a Purchase Receipt for Material, a Subcontracting Receipt for Job. It can be submitted only when its lines and quantities are exactly the ASN's; a shortage is recorded on the receipt.
 _Avoid_: treating the scan as the receipt
 
 **Scan Chain**:

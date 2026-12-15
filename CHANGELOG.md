@@ -14,6 +14,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - A Purchase Receipt made from a Job ASN's Subcontracting Receipt links back to the ASN. A Purchase Invoice made by scanning that receipt does too, and takes the ASN's supplier invoice number and date.
+- A Gate Pass linked to an ASN can be submitted only when its lines and quantities are exactly the ASN's. Record a shortage on the receipt instead of the Gate Pass.
+- Two Gate Pass rows on one ASN line are refused when the Gate Pass is submitted, no longer when it is saved.
 
 ### Removed
 
@@ -22,6 +24,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - On ERPNext v15, a Subcontracting Receipt made from a Job ASN or Job Gate Pass holds only the ASN's order lines, not every open line of the order.
+- Scanning a Job Gate Pass again opens its draft Subcontracting Receipt without setting the quantities back to the Gate Pass's. A shortage saved on the draft is kept.
 - A Purchase Invoice made with the Create button links to its receipt's ASN and takes the supplier invoice number and date, as a scanned one does. An invoice that bills receipts of two ASNs is refused.
 
 ## [1.1.2] - 2026-12-03
