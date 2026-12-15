@@ -371,7 +371,7 @@ def _pair_unmapped_rows(doc, order_line_field: str = "purchase_order_item") -> N
 		# A line no row of this receipt holds has room; sharing a line with room is fine, since
 		# linked recording sums every row mapped to it.
 		# shortcut: a split line the receipt left out can still be picked; read the amended_from map
-		# if amended gate-pass receipts start landing on the wrong line.
+		# if amended receipts start landing on the wrong line.
 		asn_item = min(lines, key=lambda line: (room(line) <= 0, line.name in delivered_by_line))
 		if room(asn_item) <= 0:
 			frappe.throw(
@@ -883,7 +883,7 @@ def _unique(values: list[str]) -> list[str]:
 
 
 def _apply_asn_fields(pr, asn, *, gate_pass=None) -> None:
-	"""Stamp the ASN onto a receipt. With a Gate Pass, keep the qty already on its rows."""
+	"""Stamp the ASN onto a receipt. With a Gate Pass, keep the qty already on the receipt's rows."""
 	pr.supplier = asn.supplier
 	if not getattr(pr, "supplier_name", None):
 		pr.supplier_name = getattr(asn, "supplier_name", None) or asn.supplier
