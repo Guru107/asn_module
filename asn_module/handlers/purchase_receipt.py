@@ -693,9 +693,11 @@ def _create_purchase_receipt_from_gate_pass(gate_pass) -> dict:
 def _create_subcontracting_receipt_from_gate_pass(gate_pass) -> dict:
 	# A Received or Closed ASN takes no further receipt, whichever path filled it.
 	asn = _load_submitted_asn_for_scan(gate_pass.asn)
+	# A reopened draft keeps the qty saved on it: stores may have recorded a shortage there.
+	reopened = frappe.db.exists("Subcontracting Receipt", {"asn": asn.name, "docstatus": 0})
 	result = _open_or_create_subcontracting_receipt(asn)
 	receipt = frappe.get_doc("Subcontracting Receipt", result["name"])
-	qty_changed = _apply_gate_pass_qty_to_subcontracting_receipt(receipt, gate_pass)
+	qty_changed = not reopened and _apply_gate_pass_qty_to_subcontracting_receipt(receipt, gate_pass)
 	refs_changed = _apply_gate_pass_refs_to_subcontracting_receipt(receipt, gate_pass)
 	if qty_changed or refs_changed:
 		receipt.save()

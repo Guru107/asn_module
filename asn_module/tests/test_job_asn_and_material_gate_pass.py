@@ -1631,6 +1631,24 @@ class TestMaterialGatePassScan(IntegrationTestCase):
 		self.assertEqual(flt(receipt.items[0].qty), 2)
 		assert_receipt_carries_the_asn_references(self, receipt, asn)
 
+	def test_a_second_create_keeps_the_qty_saved_on_the_draft_subcontracting_receipt(self):
+		with with_gate_pass_mode(True):
+			with integration_user_context(), patch_subcontracting_incoming_rate(5):
+				_order, asn = self._submitted_job_asn(shipped_qty=2)
+				gate_pass_name = create_gate_pass_from_asn("ASN", asn.name, {})["name"]
+				frappe.db.set_value("Gate Pass", gate_pass_name, "docstatus", 1, update_modified=False)
+				created = create_receipt_from_gate_pass(gate_pass_name)
+				receipt = frappe.get_doc("Subcontracting Receipt", created["name"])
+				receipt.items[0].qty = 1
+				receipt.items[0].received_qty = 1
+				receipt.save()
+				reopened = create_receipt_from_gate_pass(gate_pass_name)
+
+		self.assertEqual(reopened["name"], created["name"])
+		receipt.reload()
+		self.assertEqual(flt(receipt.items[0].qty), 1)
+		self.assertEqual(flt(receipt.items[0].received_qty), 1)
+
 	def test_a_job_receipt_holds_only_the_asn_lines_of_a_longer_order(self):
 		"""ERPNext v15 maps every open order line, whatever lines the ASN names."""
 		for gate_pass_mode in (False, True):
