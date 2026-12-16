@@ -329,8 +329,9 @@ Needs S-3, plus:
 - The Gate Pass reference on the Purchase Receipt appears only if the site has the field `custom_gate_pass_reference` (staging and production have it).
 - Scanning needs Stock User or Stock Manager. A user with only the **Gate Entry** role can make Gate Passes but cannot scan.
 
+ASN Module locks the form of a Gate Pass that has an ASN: **Get Items** is hidden, and both tables lose Add Row, Insert and Duplicate. Rows can only come from the ASN.
+
 What the site's own Gate Pass scripts add (checked on staging, 2026-11-16):
-- The client script "Gate Pass With Conversion Factor" locks a Gate Pass built from an ASN scan: **Get Items** is hidden, and both tables lose Add Row, Insert and Duplicate. Rows can only come from the ASN.
 - The Before Save server script "Gate Pass" copies the supplier from the Purchase Order and refuses a fulfilled or closed PO. It also requires the Invoice Number to be unique per supplier across non-cancelled Gate Passes, and Receive Qty ≤ Pending Qty on each Purchase Order Items row. These run on the save a scan does, so they can refuse a scan.
 
 As System Manager turn **ASN Settings > Gate Pass Mode** on.
