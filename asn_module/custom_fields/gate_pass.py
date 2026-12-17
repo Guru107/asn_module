@@ -27,6 +27,7 @@ def setup():
 		fields.append(
 			{
 				"fieldname": "asn",
+				"module": "ASN Module",
 				"fieldtype": "Link",
 				"label": "ASN",
 				"options": "ASN",
@@ -42,6 +43,7 @@ def setup():
 		custom_fields["Gate Pass Item"] = [
 			{
 				"fieldname": "asn_item",
+				"module": "ASN Module",
 				"fieldtype": "Data",
 				"label": "ASN Item",
 				"read_only": 1,

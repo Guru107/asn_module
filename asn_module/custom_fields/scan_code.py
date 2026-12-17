@@ -6,6 +6,7 @@ def scan_code_field(insert_after: str | None) -> dict:
 	"""
 	field = {
 		"fieldname": "scan_code",
+		"module": "ASN Module",
 		"fieldtype": "Data",
 		"label": "Scan Code",
 		"read_only": 1,

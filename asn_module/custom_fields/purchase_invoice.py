@@ -7,6 +7,7 @@ def setup():
 		"Purchase Invoice": [
 			{
 				"fieldname": "asn",
+				"module": "ASN Module",
 				"fieldtype": "Link",
 				"label": "ASN",
 				"options": "ASN",

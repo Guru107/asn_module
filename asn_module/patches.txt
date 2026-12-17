@@ -7,3 +7,4 @@
 asn_module.patches.remove_item_max_stock_field
 asn_module.patches.backfill_asn_routes
 asn_module.patches.remove_outward_scan_code_fields
+asn_module.patches.set_module_on_notifications

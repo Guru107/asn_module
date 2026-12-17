@@ -1,6 +1,9 @@
 from unittest.mock import patch
 
+import frappe
+
 from asn_module.notifications import setup as notifications_setup
+from asn_module.patches.set_module_on_notifications import execute as set_module_on_notifications
 from asn_module.tests.compat import IntegrationTestCase
 
 
@@ -104,3 +107,22 @@ class TestNotificationSetup(IntegrationTestCase):
 				notifications_setup.create_notifications()
 		deleted = [c.args[1] for c in self.delete_doc.call_args_list]
 		self.assertEqual(deleted, list(notifications_setup.RETIRED_NOTIFICATIONS))
+
+	def test_new_notifications_carry_the_module_so_an_uninstall_removes_them(self):
+		for template in notifications_setup.NOTIFICATION_TEMPLATES:
+			self.assertEqual(template["module"], "ASN Module", template["name"])
+
+	def test_patch_tags_existing_notifications_and_keeps_site_edits(self):
+		notifications_setup.create_notifications()
+		names = [t["name"] for t in notifications_setup.NOTIFICATION_TEMPLATES]
+		for name in names:
+			frappe.db.set_value("Notification", name, {"module": None, "subject": "Edited", "enabled": 0})
+
+		set_module_on_notifications()
+		set_module_on_notifications()
+
+		for name in names:
+			self.assertEqual(
+				frappe.db.get_value("Notification", name, ["module", "subject", "enabled"]),
+				("ASN Module", "Edited", 0),
+			)

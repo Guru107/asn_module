@@ -1,6 +1,8 @@
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
+import asn_module.custom_fields.gate_pass as gate_pass_fields
 import asn_module.custom_fields.purchase_invoice as purchase_invoice_fields
 import asn_module.custom_fields.purchase_receipt as purchase_receipt_fields
 import asn_module.custom_fields.subcontracting_receipt as subcontracting_receipt_fields
@@ -116,6 +118,28 @@ class TestHooks(IntegrationTestCase):
 		fields = create_custom_fields.call_args.args[0]["Purchase Invoice"]
 		self.assertEqual(fields[0]["fieldname"], "asn")
 		self.assertEqual(fields[0]["options"], "ASN")
+
+	def test_every_custom_field_carries_the_module_so_an_uninstall_removes_it(self):
+		meta = SimpleNamespace(get_field=lambda _name: None)
+		untagged, seen = [], 0
+		for source in (
+			gate_pass_fields,
+			purchase_invoice_fields,
+			purchase_receipt_fields,
+			subcontracting_receipt_fields,
+		):
+			with (
+				patch("frappe.db.exists", return_value=True),
+				patch("frappe.get_meta", return_value=meta),
+				patch.object(source, "create_custom_fields") as create_custom_fields,
+			):
+				source.setup()
+			for doctype, fields in create_custom_fields.call_args.args[0].items():
+				seen += len(fields)
+				untagged += [(doctype, f["fieldname"]) for f in fields if f.get("module") != "ASN Module"]
+
+		self.assertEqual(untagged, [])
+		self.assertEqual(seen, 10)
 
 	def test_global_on_trash_purges_scan_registry_for_draft_and_cancelled_documents(self):
 		wildcard = hooks.doc_events.get("*")
