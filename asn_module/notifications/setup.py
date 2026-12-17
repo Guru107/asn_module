@@ -12,6 +12,7 @@ RETIRED_NOTIFICATIONS = ("ASN Discrepancy Detected", "QC Items Awaiting Inspecti
 NOTIFICATION_TEMPLATES = [
 	{
 		"name": "ASN Submitted",
+		"module": "ASN Module",
 		"document_type": "ASN",
 		"event": "Submit",
 		"channel": "Email",
@@ -25,6 +26,7 @@ NOTIFICATION_TEMPLATES = [
 	},
 	{
 		"name": "Purchase Receipt Ready for Billing",
+		"module": "ASN Module",
 		"document_type": "Purchase Receipt",
 		"event": "Submit",
 		"channel": "System Notification",

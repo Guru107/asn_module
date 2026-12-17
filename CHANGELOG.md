@@ -24,6 +24,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Uninstalling the app removes its custom fields and notifications. Left behind, they stopped a receipt or invoice that had an ASN from being saved.
 - On ERPNext v15, a Subcontracting Receipt made from a Job ASN or Job Gate Pass holds only the ASN's order lines, not every open line of the order.
 - Scanning a Job Gate Pass again opens its draft Subcontracting Receipt without setting the quantities back to the Gate Pass's. A shortage saved on the draft is kept.
 - A Purchase Invoice made with the Create button links to its receipt's ASN and takes the supplier invoice number and date, as a scanned one does. An invoice that bills receipts of two ASNs is refused.

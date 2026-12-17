@@ -9,6 +9,7 @@ def setup():
 		"Purchase Receipt": [
 			{
 				"fieldname": "asn",
+				"module": "ASN Module",
 				"fieldtype": "Link",
 				"label": "ASN",
 				"options": "ASN",
@@ -21,6 +22,7 @@ def setup():
 			},
 			{
 				"fieldname": "asn_items",
+				"module": "ASN Module",
 				"fieldtype": "JSON",
 				"label": "ASN Items Mapping",
 				"hidden": 1,
