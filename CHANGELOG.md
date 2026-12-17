@@ -24,6 +24,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- System Managers can import ASN Item Branch Cap with Data Import. Only Administrator could before. Stock Managers can too, once a site admin gives their role read, write and create on Data Import.
 - Uninstalling the app removes its custom fields and notifications. Left behind, they stopped a receipt or invoice that had an ASN from being saved.
 - On ERPNext v15, a Subcontracting Receipt made from a Job ASN or Job Gate Pass holds only the ASN's order lines, not every open line of the order.
 - Scanning a Job Gate Pass again opens its draft Subcontracting Receipt without setting the quantities back to the Gate Pass's. A shortage saved on the draft is kept.
