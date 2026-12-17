@@ -10,7 +10,7 @@ from frappe.model.document import Document
 from frappe.permissions import add_permission, update_permission_property
 from frappe.utils import flt, today
 
-from asn_module.asn_module.doctype.asn.asn import ASN
+from asn_module.asn_module.doctype.asn.asn import ASN, get_subcontracting_order_items
 from asn_module.asn_module.doctype.asn.test_asn import (
 	_ensure_item,
 	_ensure_other_supplier,
@@ -241,6 +241,54 @@ class TestAsnOrderIdentity(IntegrationTestCase):
 			asn.insert(ignore_permissions=True)
 
 		self.assertIn("order line", str(raised.exception).lower())
+
+
+class TestJobAsnDesk(IntegrationTestCase):
+	def setUp(self):
+		super().setUp()
+		before_tests()
+
+	def test_a_stock_user_saves_a_job_asn_from_the_lines_offered_for_the_order(self):
+		order = TestSubcontractingHandlers()._make_integration_subcontracting_order()
+		finished_good = order.items[0]
+		stock_user = ensure_integration_user("job_asn_desk@example.com", ("Stock User",))
+
+		with integration_user_context(stock_user):
+			offered = get_subcontracting_order_items(order.name)
+
+		self.assertEqual(
+			offered,
+			[
+				{
+					"subcontracting_order": order.name,
+					"subcontracting_order_item": finished_good.name,
+					"item_code": finished_good.item_code,
+					"item_name": finished_good.item_name,
+					"qty": 2,
+					"uom": finished_good.stock_uom,
+					"rate": finished_good.rate,
+				}
+			],
+		)
+
+		asn = make_test_asn()
+		asn.supplier = order.supplier
+		asn.items = []
+		asn.append("items", dict(offered[0]))
+		with integration_user_context(stock_user):
+			asn.insert()
+		self.assertEqual(asn.items[0].item_code, finished_good.item_code)
+
+		# The saved ASN already declares the whole line, so only that ASN is still offered it.
+		self.assertEqual(get_subcontracting_order_items(order.name), [])
+		self.assertEqual(get_subcontracting_order_items(order.name, asn_name=asn.name), offered)
+
+	def test_a_user_who_cannot_read_the_order_is_refused_its_lines(self):
+		order = TestSubcontractingHandlers()._make_integration_subcontracting_order()
+		outsider = ensure_integration_user("job_asn_outsider@example.com", ("Accounts User",))
+
+		with integration_user_context(outsider), self.assertRaises(frappe.PermissionError):
+			get_subcontracting_order_items(order.name)
 
 
 class TestJobAsnPortal(IntegrationTestCase):
