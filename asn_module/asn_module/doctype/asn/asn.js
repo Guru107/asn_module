@@ -9,6 +9,15 @@ frappe.ui.form.on("ASN", {
 				},
 			};
 		});
+		frm.set_query("subcontracting_order", "items", function () {
+			return {
+				filters: {
+					supplier: frm.doc.supplier,
+					docstatus: 1,
+					status: ["not in", ["Completed", "Closed", "Cancelled"]],
+				},
+			};
+		});
 	},
 
 	supplier(frm) {
@@ -31,47 +40,49 @@ frappe.ui.form.on("ASN", {
 	},
 });
 
+// Fills the row with the order's first open line and adds a row for each other open line.
+function load_order_items(frm, row, order_field) {
+	// Rows generated from order items already carry the order line; skip re-fetch loops.
+	if (!row[order_field] || row[`${order_field}_item`] || frm.__is_loading_order_items) {
+		return;
+	}
+	frm.__is_loading_order_items = true;
+
+	frappe.call({
+		type: "GET",
+		method: `asn_module.asn_module.doctype.asn.asn.get_${order_field}_items`,
+		args: { [order_field]: row[order_field], asn_name: frm.doc.name },
+		callback(r) {
+			try {
+				if (!r.message || !r.message.length) {
+					return;
+				}
+
+				const [first_item, ...remaining_items] = r.message;
+				Object.assign(row, first_item);
+				remaining_items.forEach((item) => {
+					const new_row = frm.add_child("items");
+					Object.assign(new_row, item);
+				});
+
+				frm.refresh_field("items");
+			} finally {
+				frm.__is_loading_order_items = false;
+			}
+		},
+		error() {
+			frm.__is_loading_order_items = false;
+		},
+	});
+}
+
 frappe.ui.form.on("ASN Item", {
 	purchase_order(frm, cdt, cdn) {
-		const row = locals[cdt][cdn];
-		if (!row.purchase_order) {
-			return;
-		}
-		// Rows generated from PO items already carry purchase_order_item; skip re-fetch loops.
-		if (row.purchase_order_item) {
-			return;
-		}
-		if (frm.__is_loading_po_items) {
-			return;
-		}
-		frm.__is_loading_po_items = true;
+		load_order_items(frm, locals[cdt][cdn], "purchase_order");
+	},
 
-		frappe.call({
-			type: "GET",
-			method: "asn_module.asn_module.doctype.asn.asn.get_purchase_order_items",
-			args: { purchase_order: row.purchase_order, asn_name: frm.doc.name },
-			callback(r) {
-				try {
-					if (!r.message || !r.message.length) {
-						return;
-					}
-
-					const [first_item, ...remaining_items] = r.message;
-					Object.assign(row, first_item);
-					remaining_items.forEach((item) => {
-						const new_row = frm.add_child("items");
-						Object.assign(new_row, item);
-					});
-
-					frm.refresh_field("items");
-				} finally {
-					frm.__is_loading_po_items = false;
-				}
-			},
-			error() {
-				frm.__is_loading_po_items = false;
-			},
-		});
+	subcontracting_order(frm, cdt, cdn) {
+		load_order_items(frm, locals[cdt][cdn], "subcontracting_order");
 	},
 
 	qty(frm, cdt, cdn) {

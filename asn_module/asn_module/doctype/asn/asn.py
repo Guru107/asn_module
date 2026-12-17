@@ -465,16 +465,19 @@ _STATUSES_NOT_OPEN = {
 }
 
 
-def _unreceived_qty_by_po_item(
-	purchase_order_item_names: Sequence[str], exclude_asn_name: str | None = None
+def _unreceived_qty_by_order_item(
+	order_item_field: str, order_item_names: Sequence[str], exclude_asn_name: str | None = None
 ) -> dict[str, float]:
 	"""Shipped Qty not yet received, on ASNs that are not Cancelled or Closed.
 
+	``order_item_field`` is the ASN Item field that names the order line:
+	``purchase_order_item`` or ``subcontracting_order_item``.
+
 	A line whose Received Qty already covers its Shipped Qty adds nothing. The ASN named
-	in ``exclude_asn_name`` is left out. Receipts against that ASN stay in the Purchase
-	Order's net received quantity; the save check adds them back for that document only.
+	in ``exclude_asn_name`` is left out. Receipts against that ASN stay in the
+	order's net received quantity; the save check adds them back for that document only.
 	"""
-	if not purchase_order_item_names:
+	if not order_item_names:
 		return {}
 
 	asn_item = DocType("ASN Item")
@@ -484,17 +487,17 @@ def _unreceived_qty_by_po_item(
 		frappe.qb.from_(asn_item)
 		.inner_join(asn)
 		.on(asn.name == asn_item.parent)
-		.select(asn_item.purchase_order_item, Sum(unreceived).as_("qty"))
-		.where(asn_item.purchase_order_item.isin(list(purchase_order_item_names)))
+		.select(asn_item[order_item_field].as_("order_item"), Sum(unreceived).as_("qty"))
+		.where(asn_item[order_item_field].isin(list(order_item_names)))
 		.where(asn.docstatus != 2)
 		.where(asn.status != "Closed")
-		.groupby(asn_item.purchase_order_item)
+		.groupby(asn_item[order_item_field])
 	)
 	if exclude_asn_name:
 		query = query.where(asn.name != exclude_asn_name)
 
 	rows = query.run(as_dict=True)
-	return {row.purchase_order_item: flt(row.qty) for row in rows}
+	return {row.order_item: flt(row.qty) for row in rows}
 
 
 @dataclass(frozen=True)
@@ -646,7 +649,9 @@ def _purchase_order_item_qty_state(
 
 	names = list(ordered_qty_by_name)
 	lines = _purchase_order_lines(names)
-	shipped_qty_by_item = _unreceived_qty_by_po_item(names, exclude_asn_name=exclude_asn_name)
+	shipped_qty_by_item = _unreceived_qty_by_order_item(
+		"purchase_order_item", names, exclude_asn_name=exclude_asn_name
+	)
 	unit_price_lines = {
 		name: line for name, line in lines.items() if line.unit_price and not line.accepts_no_shipped_qty
 	}
@@ -802,6 +807,45 @@ def get_purchase_order_items(purchase_order: str, asn_name: str | None = None) -
 		)
 
 	return result
+
+
+def remaining_qty_by_subcontracting_order_item(
+	order_lines: Sequence[dict], *, exclude_asn_name: str | None = None
+) -> dict[str, float]:
+	"""Remaining Qty for each Subcontracting Order Item row (``name``, ``qty``, ``received_qty``).
+
+	Ordered minus received minus Shipped Qty not yet received on other open ASNs, never below zero.
+	"""
+	unreceived = _unreceived_qty_by_order_item(
+		"subcontracting_order_item", [line["name"] for line in order_lines], exclude_asn_name
+	)
+	return {
+		line["name"]: max(
+			flt_qty(flt(line["qty"]) - flt(line["received_qty"]) - flt(unreceived.get(line["name"]))), 0
+		)
+		for line in order_lines
+	}
+
+
+@frappe.whitelist(methods=["GET"])
+def get_subcontracting_order_items(subcontracting_order: str, asn_name: str | None = None) -> list[dict]:
+	order = get_accessible_doc("Subcontracting Order", subcontracting_order)
+	remaining_by_item = remaining_qty_by_subcontracting_order_item(
+		[line.as_dict() for line in order.items], exclude_asn_name=asn_name
+	)
+	return [
+		{
+			"subcontracting_order": order.name,
+			"subcontracting_order_item": line.name,
+			"item_code": line.item_code,
+			"item_name": line.item_name,
+			"qty": remaining_by_item[line.name],
+			"uom": line.stock_uom,
+			"rate": line.rate,
+		}
+		for line in order.items
+		if remaining_by_item[line.name] > 0
+	]
 
 
 def _get_accessible_purchase_order(purchase_order: str):

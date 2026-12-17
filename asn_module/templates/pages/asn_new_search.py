@@ -12,7 +12,10 @@ import frappe
 from frappe import _
 from frappe.utils import cint, flt
 
-from asn_module.asn_module.doctype.asn.asn import remaining_qty_by_purchase_order_item
+from asn_module.asn_module.doctype.asn.asn import (
+	remaining_qty_by_purchase_order_item,
+	remaining_qty_by_subcontracting_order_item,
+)
 from asn_module.templates.pages.asn import (
 	_get_supplier_for_user,
 	get_open_purchase_orders_for_supplier,
@@ -91,40 +94,6 @@ def search_open_subcontracting_orders(txt: str = "", start: int = 0, page_len: i
 	return [{"value": row.name, "description": f"{row.status} | {row.transaction_date}"} for row in entries]
 
 
-def _unreceived_qty_by_subcontracting_order_item(
-	line_names: list[str], exclude_asn_name: str | None = None
-) -> dict[str, float]:
-	"""Shipped Qty not yet received on ASNs that are not Cancelled or Closed."""
-	if not line_names:
-		return {}
-	asn_rows = frappe.get_all(
-		"ASN Item",
-		filters={"subcontracting_order_item": ["in", line_names]},
-		fields=["subcontracting_order_item", "qty", "received_qty", "parent"],
-		limit_page_length=0,
-	)
-	parents = {row["parent"] for row in asn_rows if row.get("parent")}
-	asn_by_name = {}
-	if parents:
-		for asn in frappe.get_all(
-			"ASN",
-			filters={"name": ["in", list(parents)]},
-			fields=["name", "docstatus", "status"],
-			limit_page_length=0,
-		):
-			asn_by_name[asn["name"]] = asn
-	totals: dict[str, float] = {}
-	for row in asn_rows:
-		asn = asn_by_name.get(row["parent"])
-		if not asn or cint(asn["docstatus"]) == 2 or asn["status"] == "Closed":
-			continue
-		if exclude_asn_name and row["parent"] == exclude_asn_name:
-			continue
-		pending = max(flt(row["qty"]) - flt(row["received_qty"]), 0)
-		totals[row["subcontracting_order_item"]] = totals.get(row["subcontracting_order_item"], 0) + pending
-	return totals
-
-
 @frappe.whitelist(methods=["GET"])
 def search_subcontracting_order_items(
 	subcontracting_order: str,
@@ -151,8 +120,8 @@ def search_subcontracting_order_items(
 		order_by="idx asc",
 		limit_page_length=0,
 	)
-	shipped = _unreceived_qty_by_subcontracting_order_item(
-		[row["name"] for row in rows],
+	remaining_by_item = remaining_qty_by_subcontracting_order_item(
+		rows,
 		exclude_asn_name=supplier_draft_asn_name(supplier, asn_name),
 	)
 	filtered = []
@@ -166,9 +135,6 @@ def search_subcontracting_order_items(
 			if not any(txt in value for value in haystack):
 				continue
 		row_name = row["name"]
-		remaining_qty = flt(row["qty"]) - flt(row["received_qty"]) - flt(shipped.get(row_name))
-		if remaining_qty < 0:
-			remaining_qty = 0
 		filtered.append(
 			{
 				"value": row["item_code"],
@@ -176,7 +142,7 @@ def search_subcontracting_order_items(
 				"sr_no": str(row["idx"]),
 				"uom": row["stock_uom"],
 				"rate": row["rate"],
-				"remaining_qty": remaining_qty,
+				"remaining_qty": remaining_by_item[row_name],
 				"subcontracting_order": order_name,
 				"subcontracting_order_item": row_name,
 			}
