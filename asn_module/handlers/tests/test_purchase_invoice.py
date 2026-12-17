@@ -82,11 +82,9 @@ class TestCreatePurchaseInvoice(IntegrationTestCase):
 		):
 			return_pr.submit()
 
-		from erpnext.stock.doctype.purchase_receipt.purchase_receipt import get_returned_qty_map
-
-		self.assertEqual(return_pr.items[0].purchase_receipt_item, pr.items[0].name)
-		self.assertEqual(get_returned_qty_map(pr.name).get(pr.items[0].name), 10)
 		pr.reload()
+		self.assertEqual(return_pr.items[0].purchase_receipt_item, pr.items[0].name)
+		self.assertEqual(pr.items[0].returned_qty, 10)
 		return pr, partial_pi, return_pr
 
 	def test_an_invoice_made_without_a_scan_takes_the_asn_of_its_receipt(self):
