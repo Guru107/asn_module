@@ -9,6 +9,7 @@ NAME_SEPARATOR = "::"
 class ASNItemBranchCap(Document):
 	def validate(self):
 		self._validate_non_negative_max_qty()
+		self._validate_import_does_not_remove_cap()
 		self._validate_no_separator_in_keys()
 		self._validate_no_duplicate_for_pair()
 		self._warn_if_branch_has_no_cap_warehouses()
@@ -24,6 +25,16 @@ class ASNItemBranchCap(Document):
 		"""
 		if cint(self.max_qty) < 0:
 			frappe.throw(_("Max Qty cannot be negative."))
+
+	def _validate_import_does_not_remove_cap(self):
+		"""Frappe v15's importer reads an unreadable number, such as "1,500", as 0, and 0 means no cap."""
+		if frappe.flags.in_import and not cint(self.max_qty):
+			frappe.throw(
+				_(
+					"Max Qty for {0} in {1} is 0, blank or not a number. Enter a whole number without commas. "
+					"To remove a cap, set Max Qty to 0 on the form."
+				).format(self.item, self.branch)
+			)
 
 	def _validate_no_separator_in_keys(self):
 		"""The document name is {branch}::{item}, so the key enforces uniqueness.

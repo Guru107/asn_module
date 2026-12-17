@@ -1,6 +1,7 @@
 import frappe
 
 from asn_module.tests.compat import IntegrationTestCase
+from asn_module.tests.test_stock_cap_api import _ensure_user
 from asn_module.utils.test_setup import apply_item_site_requirements, before_tests, disable_hsn_validation
 
 BRANCH = "_Test Cap Branch Item"
@@ -74,6 +75,15 @@ class TestASNItemBranchCap(IntegrationTestCase):
 		meta = frappe.get_meta("ASN Item Branch Cap")
 		self.assertTrue(meta.allow_import)
 		self.assertEqual(meta.get_field("max_qty").fieldtype, "Int")
+
+	def test_import_permission_follows_the_role(self):
+		"""Data Import refuses to save without ``import`` permission, even for a System Manager."""
+		for role, allowed in (("System Manager", True), ("Stock Manager", True), ("Stock User", False)):
+			with self.subTest(role=role):
+				user = _ensure_user(f"cap-import-{frappe.scrub(role)}@example.com", (role,))
+				self.assertEqual(
+					bool(frappe.has_permission("ASN Item Branch Cap", "import", user=user)), allowed
+				)
 
 	def test_document_is_named_after_branch_and_item(self):
 		self._configure_branch(BRANCH)
@@ -211,6 +221,22 @@ class TestASNItemBranchCap(IntegrationTestCase):
 
 		persisted_max_qty = frappe.db.get_value("ASN Item Branch Cap", doc.name, "max_qty")
 		self.assertEqual(persisted_max_qty, 0)
+
+	def test_import_cannot_remove_a_cap(self):
+		"""Frappe v15's importer turns "1,500" into 0, which would silently uncap the item."""
+		self._configure_branch(BRANCH)
+		doc = _make_cap(BRANCH, ITEM)
+		self.addCleanup(frappe.flags.update, {"in_import": frappe.flags.in_import})
+		frappe.flags.in_import = True
+
+		doc.max_qty = 1500
+		doc.save(ignore_permissions=True)
+		for max_qty in (0, None):
+			with self.subTest(max_qty=max_qty):
+				doc.reload()
+				doc.max_qty = max_qty
+				with self.assertRaisesRegex(frappe.ValidationError, "whole number without commas"):
+					doc.save(ignore_permissions=True)
 
 	def test_editing_maximum_stock_records_a_version(self):
 		self._configure_branch(BRANCH)

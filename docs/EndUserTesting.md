@@ -424,6 +424,7 @@ As `stores.mgr@test`.
 | 9-5 | New **ASN Item Branch Cap**: ITEM-C, Branch North, Max Qty **100** | Saved, no warning | |
 | 9-6 | Set Max Qty to -1 | "Max Qty cannot be negative." | |
 | 9-7 | As `stores.user@test`, open both doctypes | Read-only | |
+| 9-7a | As a System Manager, **Data Import** into ASN Item Branch Cap, Update Existing Records, a CSV with `ID,Max Qty` and the row `Branch North::ITEM-C,0` | The row fails: "Max Qty for ITEM-C in Branch North is 0, blank or not a number. Enter a whole number without commas. To remove a cap, set Max Qty to 0 on the form." The cap stays 100 | |
 
 ### 9.2 Enforcement
 
