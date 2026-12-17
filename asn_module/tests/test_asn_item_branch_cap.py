@@ -222,6 +222,22 @@ class TestASNItemBranchCap(IntegrationTestCase):
 		persisted_max_qty = frappe.db.get_value("ASN Item Branch Cap", doc.name, "max_qty")
 		self.assertEqual(persisted_max_qty, 0)
 
+	def test_import_cannot_remove_a_cap(self):
+		"""Frappe v15's importer turns "1,500" into 0, which would silently uncap the item."""
+		self._configure_branch(BRANCH)
+		doc = _make_cap(BRANCH, ITEM)
+		self.addCleanup(frappe.flags.update, {"in_import": frappe.flags.in_import})
+		frappe.flags.in_import = True
+
+		doc.max_qty = 1500
+		doc.save(ignore_permissions=True)
+		for max_qty in (0, None):
+			with self.subTest(max_qty=max_qty):
+				doc.reload()
+				doc.max_qty = max_qty
+				with self.assertRaisesRegex(frappe.ValidationError, "whole number without commas"):
+					doc.save(ignore_permissions=True)
+
 	def test_editing_maximum_stock_records_a_version(self):
 		self._configure_branch(BRANCH)
 		doc = _make_cap(BRANCH, ITEM, max_qty=100)
