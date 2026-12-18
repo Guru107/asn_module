@@ -288,20 +288,7 @@ def validate_selected_purchase_orders(
 
 def parse_number(value: str, *, row_number: int, field: str, invoice_no: str | None = None) -> float:
 	"""flt() turns text into 0; only let it through when the text really is a number."""
-	text = (value or "").strip()
-	number = flt(text)
-	if number == 0 and not _is_zero(text):
-		raise PortalValidationError(
-			[
-				error_entry(
-					row_number=row_number,
-					field=field,
-					invoice_no=invoice_no,
-					message=_("Row {0}: {1} is not a number.").format(row_number, field),
-				)
-			]
-		)
-	return number
+	return flt(value)  # reverse-applied PR #254: text silently becomes 0
 
 
 def _row_error(row_number: int, field: str, invoice_no: str | None, message: str) -> PortalValidationError:

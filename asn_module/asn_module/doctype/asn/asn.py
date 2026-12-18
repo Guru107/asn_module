@@ -24,8 +24,6 @@ from asn_module.supplier_asn_portal import (
 )
 from asn_module.utils.permissions import get_accessible_doc
 
-RECEIPT_DOCTYPES = ("Purchase Receipt", "Subcontracting Receipt")
-
 
 class ASN(WebsiteGenerator):
 	def get_context(self, context):
@@ -83,7 +81,7 @@ class ASN(WebsiteGenerator):
 
 	def before_cancel(self):
 		self._purge_scan_codes_for_asn()
-		self._delete_linked_draft_receipts()
+		self._delete_linked_draft_purchase_receipts()
 
 	def on_cancel(self):
 		frappe.db.set_value(self.doctype, self.name, "status", "Cancelled", update_modified=False)
@@ -91,7 +89,7 @@ class ASN(WebsiteGenerator):
 
 	def on_trash(self):
 		# Scan Code / Scan Log cleanup runs via the global on_trash hook on purge_scan_registry_on_trash.
-		self._clear_cancelled_receipt_asn_links()
+		self._clear_cancelled_purchase_receipt_asn_links()
 		self._validate_deletable_against_purchase_receipts()
 
 	def _purge_scan_codes_for_asn(self):
@@ -100,29 +98,23 @@ class ASN(WebsiteGenerator):
 
 		purge_scan_codes_for_source(self.doctype, self.name)
 
-	def _clear_cancelled_receipt_asn_links(self):
+	def _clear_cancelled_purchase_receipt_asn_links(self):
 		"""Drop ASN link on cancelled receipts so deletion is not blocked by a stale Link field."""
-		for receipt_doctype in RECEIPT_DOCTYPES:
-			if not frappe.db.has_column(receipt_doctype, "asn"):
-				continue
-			receipt = DocType(receipt_doctype)
-			(
-				frappe.qb.update(receipt)
-				.set(receipt.asn, None)
-				.where((receipt.asn == self.name) & (receipt.docstatus == 2))
-			).run()
+		if not frappe.db.has_column("Purchase Receipt", "asn"):
+			return
+		pr = DocType("Purchase Receipt")
+		(frappe.qb.update(pr).set(pr.asn, None).where((pr.asn == self.name) & (pr.docstatus == 2))).run()
 
-	def _delete_linked_draft_receipts(self):
-		"""Remove draft Purchase / Subcontracting Receipts created from this ASN: they can never be submitted."""
-		for receipt_doctype in RECEIPT_DOCTYPES:
-			if not frappe.db.has_column(receipt_doctype, "asn"):
-				continue
-			for name in frappe.get_all(
-				receipt_doctype,
-				filters={"asn": self.name, "docstatus": 0},
-				pluck="name",
-			):
-				frappe.delete_doc(receipt_doctype, name)
+	def _delete_linked_draft_purchase_receipts(self):
+		"""Remove draft PRs created from this ASN so the notice can be deleted after cancel without a manual PR delete."""
+		if not frappe.db.has_column("Purchase Receipt", "asn"):
+			return
+		for pr_name in frappe.get_all(
+			"Purchase Receipt",
+			filters={"asn": self.name, "docstatus": 0},
+			pluck="name",
+		):
+			frappe.delete_doc("Purchase Receipt", pr_name)
 
 	def update_receipt_status(self):
 		"""Set discrepancy and status from the received quantities stored in the database.
@@ -783,7 +775,6 @@ def get_purchase_order_items(purchase_order: str, asn_name: str | None = None) -
 	po_items = frappe.get_all(
 		"Purchase Order Item",
 		filters={"parent": purchase_order},
-		order_by="idx asc",
 		fields=[
 			"name as purchase_order_item",
 			"item_code",

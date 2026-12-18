@@ -24,7 +24,6 @@ from asn_module.templates.pages.asn_new_services import (
 	fetch_purchase_order_items,
 	insert_and_submit_asn,
 	parse_bulk_csv_content,
-	parse_number,
 	parse_optional_non_negative_rate,
 	resolve_po_item,
 	validate_bulk_rows,
@@ -450,7 +449,7 @@ def _parse_draft_qty(qty_raw: str, *, row_number: int) -> float:
 	"""Blank or zero quantity is allowed on a draft. A negative quantity is not."""
 	if not (qty_raw or "").strip():
 		return 0.0
-	qty = parse_number(qty_raw, row_number=row_number, field="qty")
+	qty = flt(qty_raw)
 	if qty < 0:
 		raise PortalValidationError(
 			[
