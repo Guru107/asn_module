@@ -464,6 +464,30 @@ class TestASN(IntegrationTestCase):
 		with self.assertRaises(frappe.ValidationError):
 			asn.submit()
 
+	def test_save_refuses_fractional_qty_on_a_whole_number_uom(self):
+		asn = make_test_asn(qty=1.5)
+		frappe.db.set_value("UOM", asn.items[0].uom, "must_be_whole_number", 1)
+
+		with self.assertRaises(frappe.ValidationError) as raised:
+			asn.insert(ignore_permissions=True)
+
+		self.assertIn("1.5", str(raised.exception))
+		self.assertIn("row 1", str(raised.exception).lower())
+
+	def test_save_allows_fractional_qty_when_the_uom_is_not_whole_number(self):
+		asn = make_test_asn(qty=1.5)
+		frappe.db.set_value("UOM", asn.items[0].uom, "must_be_whole_number", 0)
+
+		self.assertTrue(asn.insert(ignore_permissions=True).name)
+
+	def test_save_and_submit_allow_whole_qty_on_a_whole_number_uom(self):
+		asn = make_test_asn(qty=2)
+		frappe.db.set_value("UOM", asn.items[0].uom, "must_be_whole_number", 1)
+
+		asn.insert(ignore_permissions=True).submit()
+
+		self.assertEqual(asn.docstatus, 1)
+
 	def test_insert_rejects_duplicate_supplier_invoice_for_active_docs(self):
 		invoice_no = f"INV-{frappe.generate_hash(length=8)}"
 		first = make_test_asn(supplier_invoice_no=invoice_no)

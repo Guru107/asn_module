@@ -3,6 +3,7 @@ from dataclasses import dataclass
 from typing import Any
 
 import frappe
+from erpnext.utilities.transaction_base import validate_uom_is_integer
 from frappe import _
 from frappe.model.document import Document
 from frappe.query_builder import DocType
@@ -50,6 +51,7 @@ class ASN(WebsiteGenerator):
 	def validate(self):
 		self._validate_vehicle_number_present()
 		self._validate_one_order()
+		validate_uom_is_integer(self, "uom", "qty", "ASN Item")
 		if cint(self.docstatus) == 1:
 			self._validate_items_present()
 			self._validate_item_qty()

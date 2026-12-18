@@ -440,7 +440,7 @@ def seed_stock_cap_context():
 	}
 
 
-def _ensure_cypress_item(item_code: str) -> None:
+def _ensure_cypress_item(item_code: str, stock_uom: str | None = None) -> None:
 	if frappe.db.exists("Item", item_code):
 		return
 	item_doc = {
@@ -448,7 +448,7 @@ def _ensure_cypress_item(item_code: str) -> None:
 		"item_code": item_code,
 		"item_name": item_code,
 		"item_group": frappe.db.get_value("Item Group", {}, "name") or "All Item Groups",
-		"stock_uom": frappe.db.get_value("UOM", {}, "name") or "Nos",
+		"stock_uom": stock_uom or frappe.db.get_value("UOM", {}, "name") or "Nos",
 		"inspection_required_before_purchase": 0,
 	}
 	if frappe.db.has_column("Item", "gst_hsn_code"):
@@ -548,6 +548,26 @@ def _cypress_purchase_order(*, supplier: str, qty: float, item_code: str, wareho
 	if branch:
 		frappe.db.set_value("Purchase Order", po.name, "branch", branch)
 	return po
+
+
+@frappe.whitelist(methods=["POST"])
+def seed_portal_whole_number_uom_context():
+	"""A portal purchase order for an item counted in a whole-number UOM."""
+	_assert_e2e_seeders_enabled()
+
+	supplier, portal_user, portal_password = _portal_e2e_supplier()
+	uom = "_Cypress Whole UOM"
+	if not frappe.db.exists("UOM", uom):
+		frappe.get_doc({"doctype": "UOM", "uom_name": uom, "must_be_whole_number": 1}).insert(
+			ignore_permissions=True
+		)
+	item_code = "_Cypress Whole UOM Item"
+	_ensure_cypress_item(item_code, stock_uom=uom)
+	warehouse = _ensure_cypress_warehouse("_Cypress Whole UOM Warehouse")
+	po = _cypress_purchase_order(
+		supplier=supplier.name, qty=10, item_code=item_code, warehouse=warehouse, branch=None
+	)
+	return {"portal_user": portal_user, "portal_password": portal_password, "purchase_order": po.name}
 
 
 @frappe.whitelist(methods=["POST"])
