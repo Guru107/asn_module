@@ -76,10 +76,13 @@ context("ASN desk", () => {
 			cy.window().its("cur_frm.__last_supplier").should("eq", supplier);
 		const change_supplier = (supplier) =>
 			cy.window().then((win) => win.cur_frm.set_value("supplier", supplier));
-		const prompt_is_open = () =>
+		const prompt_is_open = () => {
 			cy.contains(".modal.show", "Changing supplier will clear all items", {
 				timeout: 10000,
 			});
+			// Bootstrap ignores hide() while the modal is still fading in; cur_dialog is set once shown.
+			cy.window().its("cur_dialog").should("exist");
+		};
 
 		beforeEach(() => {
 			cy.seed_context(
