@@ -2,6 +2,7 @@ import frappe
 from frappe import _
 from frappe.utils import cint
 
+from asn_module.handlers.gate_pass_create import _set_field
 from asn_module.handlers.purchase_receipt import (
 	_pair_unmapped_rows,
 	_record_linked_received_qty,
@@ -47,6 +48,7 @@ def create_receipt_from_subcontracting_receipt(source_doctype: str, source_name:
 	)
 
 	pr = make_purchase_receipt(scr.name)
+	_set_field(pr, "custom_purchase_receipt_type", "Job")
 	fill_custom_fiscal_year(pr)
 	pr.insert()
 

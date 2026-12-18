@@ -112,7 +112,10 @@ def seed_scan_station_context():
 		make_test_asn,
 	)
 	from asn_module.qr_engine.scan_codes import get_or_create_scan_code
+	from asn_module.utils.test_setup import ensure_receipt_type_field
 
+	# The scan station spec asserts the receipt type, which lives in a site-only field.
+	ensure_receipt_type_field()
 	po = create_purchase_order(qty=10)
 	asn = make_test_asn(
 		purchase_order=po,

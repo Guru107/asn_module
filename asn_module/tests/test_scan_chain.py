@@ -51,7 +51,11 @@ from asn_module.tests.integration.fixtures import (
 	with_gate_pass_mode,
 )
 from asn_module.tests.test_job_asn_and_material_gate_pass import ensure_gate_pass_for_tests
-from asn_module.utils.test_setup import apply_receipt_site_requirements, before_tests
+from asn_module.utils.test_setup import (
+	apply_receipt_site_requirements,
+	before_tests,
+	ensure_receipt_type_field,
+)
 
 
 def _submitted_material_asn(qty=2):
@@ -116,6 +120,15 @@ def _scan_code_for(action, doctype, name):
 		{"action_key": action, "source_doctype": doctype, "source_name": name},
 		"name",
 	)
+
+
+def _with_receipt_type_field(test):
+	"""Give the site the custom field for this test, removing it afterwards if we added it."""
+	if ensure_receipt_type_field():
+		test.addCleanup(
+			frappe.delete_doc, "Custom Field", "Purchase Receipt-custom_purchase_receipt_type", force=True
+		)
+		frappe.clear_cache(doctype="Purchase Receipt")
 
 
 class TestScanChainWiring(IntegrationTestCase):
@@ -335,6 +348,37 @@ class TestGatePassScanChain(IntegrationTestCase):
 		self.assertIn("not valid for scanning", str(raised.exception).lower())
 
 
+class TestDirectAsnScanReceiptType(IntegrationTestCase):
+	@classmethod
+	def setUpClass(cls):
+		super().setUpClass()
+		before_tests()
+		ensure_integration_user()
+		run_failure_logs_inline_for_tests(cls)
+
+	def test_a_direct_scan_sets_the_receipt_type_material(self):
+		_with_receipt_type_field(self)
+		with integration_user_context():
+			_purchase_order, asn = _submitted_material_asn()
+			name = get_or_create_scan_code("create_purchase_receipt", "ASN", asn.name)
+			code = frappe.db.get_value("Scan Code", name, "scan_code")
+			result = dispatch(code=code, device_info="asn-scan")
+
+		self.assertEqual(
+			frappe.db.get_value("Purchase Receipt", result["name"], "custom_purchase_receipt_type"),
+			"Material",
+		)
+
+	def test_a_direct_scan_works_on_a_site_without_the_field(self):
+		with integration_user_context():
+			_purchase_order, asn = _submitted_material_asn()
+			name = get_or_create_scan_code("create_purchase_receipt", "ASN", asn.name)
+			code = frappe.db.get_value("Scan Code", name, "scan_code")
+			result = dispatch(code=code, device_info="asn-scan")
+
+		self.assertEqual(result["doctype"], "Purchase Receipt")
+
+
 class TestSubcontractingReceiptScanChain(IntegrationTestCase):
 	@classmethod
 	def setUpClass(cls):
@@ -462,6 +506,19 @@ class TestSubcontractingReceiptScanChain(IntegrationTestCase):
 		asn.reload()
 		self.assertEqual(asn.status, "Received", "only the Subcontracting Receipt books the Job ASN")
 		self.assertEqual(flt(asn.items[0].received_qty), 1)
+
+	def test_scanning_a_subcontracting_receipt_sets_the_receipt_type_job(self):
+		_with_receipt_type_field(self)
+		with integration_user_context(), patch_subcontracting_incoming_rate(5):
+			scr = self._draft_subcontracting_receipt()
+			_submit_by_flag("Subcontracting Receipt", scr.name)
+			on_subcontracting_receipt_submit(scr)
+			code = frappe.db.get_value("Subcontracting Receipt", scr.name, "scan_code")
+			result = dispatch(code=code, device_info="subcontracting-receipt-scan")
+
+		self.assertEqual(
+			frappe.db.get_value("Purchase Receipt", result["name"], "custom_purchase_receipt_type"), "Job"
+		)
 
 	def test_scanning_refuses_an_unsubmitted_subcontracting_receipt(self):
 		with integration_user_context(), patch_subcontracting_incoming_rate(5):
