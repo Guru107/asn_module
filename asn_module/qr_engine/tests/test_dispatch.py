@@ -9,6 +9,7 @@ from asn_module.qr_engine.dispatch import (
 	ActionNotFoundError,
 	PermissionDeniedError,
 	_latest_success_document,
+	_log_scan,
 	_resolve_action,
 	dispatch,
 	record_failed_scan,
@@ -204,6 +205,27 @@ class TestDispatch(IntegrationTestCase):
 		self.assertEqual(log["device_info"], "Rescan")
 		self.assertEqual(log["result_doctype"], "ToDo")
 		self.assertEqual(log["result_name"], todo.name)
+
+	def test_log_scan_success_accepts_result_the_snapshot_cannot_see(self):
+		# Mirrors a concurrent scan: the handler found the receipt by a locking read, so the
+		# Scan Log link check (older snapshot) must not reject it.
+		code = self._make_scan_code()
+		_log_scan(
+			action="create_purchase_receipt",
+			source_doctype=SOURCE_DOCTYPE,
+			source_name=SOURCE_NAME,
+			result="Success",
+			device_info="Race",
+			scan_code=code,
+			result_doctype="ToDo",
+			result_name="NOT-VISIBLE-TODO-0001",
+		)
+
+		self.assertTrue(
+			frappe.db.exists(
+				"Scan Log", {"scan_code": code, "result": "Success", "result_name": "NOT-VISIBLE-TODO-0001"}
+			)
+		)
 
 	def test_existing_success_result_logs_and_raises_unexpected_errors(self):
 		unexpected_error = RuntimeError("database unavailable")
