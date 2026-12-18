@@ -386,7 +386,7 @@ class ASN(WebsiteGenerator):
 
 		A receipt maps each order line once. Two notice rows for the same line would
 		keep only the first quantity. Remaining qty is the order line's qty minus
-		what that line has already received.
+		what it has received and what other open ASNs declare and have not received.
 		"""
 		rows_by_line: dict[str, list] = {}
 		for row in self.items or []:
@@ -414,7 +414,9 @@ class ASN(WebsiteGenerator):
 			filters={"name": ["in", list(rows_by_line)]},
 			fields=["name", "qty", "received_qty"],
 		)
-		remaining_by_line = {row.name: flt_qty(flt(row.qty) - flt(row.received_qty)) for row in order_lines}
+		remaining_by_line = remaining_qty_by_subcontracting_order_item(
+			order_lines, exclude_asn_name=self.name
+		)
 		for line_name, rows in rows_by_line.items():
 			shipped_qty = flt_qty(sum(flt(row.qty) for row in rows))
 			remaining_qty = remaining_by_line.get(line_name, 0)
