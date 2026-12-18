@@ -233,6 +233,41 @@ def seed_asn_status_context():
 
 
 @frappe.whitelist(methods=["POST"])
+def seed_rate_difference_context():
+	"""A submitted ASN priced above its PO, plus a user holding only Accounts User."""
+	_assert_e2e_seeders_enabled()
+
+	from frappe.utils.password import update_password
+
+	from asn_module.asn_module.doctype.asn.test_asn import (
+		create_purchase_order,
+		make_test_asn,
+	)
+
+	asn = make_test_asn(purchase_order=create_purchase_order(qty=10), qty=10)
+	asn.items[0].rate = asn.items[0].rate + 10
+	asn.insert(ignore_permissions=True)
+	asn.submit()
+
+	email = "accounts-user-e2e@example.com"
+	password = "AccountsE2E!" + frappe.generate_hash(length=6)
+	if not frappe.db.exists("User", email):
+		frappe.get_doc(
+			{
+				"doctype": "User",
+				"email": email,
+				"first_name": "Accounts E2E",
+				"send_welcome_email": 0,
+				"user_type": "System User",
+				"roles": [{"role": "Accounts User"}],
+			}
+		).insert(ignore_permissions=True)
+	update_password(email, password)
+
+	return {"asn_name": asn.name, "user": email, "password": password}
+
+
+@frappe.whitelist(methods=["POST"])
 def seed_asn_with_items():
 	_assert_e2e_seeders_enabled()
 

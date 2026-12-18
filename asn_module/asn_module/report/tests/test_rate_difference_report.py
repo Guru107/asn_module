@@ -30,6 +30,21 @@ class TestRateDifferenceReport(IntegrationTestCase):
 		self.assertEqual([row["asn"] for row in rows], [self._asn_name])
 		self.assertEqual(rows[0]["rate_difference"], 10.0)
 
+	def test_accounts_user_can_run_report_through_desk(self):
+		from frappe.desk.query_report import run
+
+		frappe.set_user(self._user)
+
+		result = run("ASN Item Rate Difference", {"asn": self._asn_name})
+
+		self.assertEqual([row["asn"] for row in result["result"]], [self._asn_name])
+
+	def test_purchase_order_filter_narrows_rows(self):
+		po = frappe.db.get_value("ASN Item", {"parent": self._asn_name}, "purchase_order")
+
+		self.assertEqual(len(execute({"asn": self._asn_name, "purchase_order": po})[1]), 1)
+		self.assertEqual(execute({"asn": self._asn_name, "purchase_order": "NO-SUCH-PO"})[1], [])
+
 	def test_requires_a_scope_filter(self):
 		with self.assertRaises(frappe.ValidationError):
 			execute({})
