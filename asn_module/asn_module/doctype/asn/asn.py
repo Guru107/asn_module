@@ -81,7 +81,7 @@ class ASN(WebsiteGenerator):
 
 	def before_cancel(self):
 		self._purge_scan_codes_for_asn()
-		self._delete_linked_draft_purchase_receipts()
+		self._delete_linked_draft_receipts()
 
 	def on_cancel(self):
 		frappe.db.set_value(self.doctype, self.name, "status", "Cancelled", update_modified=False)
@@ -89,7 +89,7 @@ class ASN(WebsiteGenerator):
 
 	def on_trash(self):
 		# Scan Code / Scan Log cleanup runs via the global on_trash hook on purge_scan_registry_on_trash.
-		self._clear_cancelled_purchase_receipt_asn_links()
+		self._clear_cancelled_receipt_asn_links()
 		self._validate_deletable_against_purchase_receipts()
 
 	def _purge_scan_codes_for_asn(self):
@@ -98,7 +98,7 @@ class ASN(WebsiteGenerator):
 
 		purge_scan_codes_for_source(self.doctype, self.name)
 
-	def _clear_cancelled_purchase_receipt_asn_links(self):
+	def _clear_cancelled_receipt_asn_links(self):
 		"""Drop ASN link on cancelled receipts so deletion is not blocked by a stale Link field."""
 		for receipt_doctype in RECEIPT_DOCTYPES:
 			if not frappe.db.has_column(receipt_doctype, "asn"):
@@ -110,7 +110,7 @@ class ASN(WebsiteGenerator):
 				.where((receipt.asn == self.name) & (receipt.docstatus == 2))
 			).run()
 
-	def _delete_linked_draft_purchase_receipts(self):
+	def _delete_linked_draft_receipts(self):
 		"""Remove draft Purchase / Subcontracting Receipts created from this ASN: they can never be submitted."""
 		for receipt_doctype in RECEIPT_DOCTYPES:
 			if not frappe.db.has_column(receipt_doctype, "asn"):

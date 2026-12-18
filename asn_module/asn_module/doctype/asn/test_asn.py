@@ -593,13 +593,13 @@ class TestASN(IntegrationTestCase):
 
 		mock_delete.assert_not_called()
 
-	def test_delete_linked_draft_purchase_receipts_noops_without_asn_column(self):
+	def test_delete_linked_draft_receipts_noops_without_asn_column(self):
 		asn = make_test_asn()
 		with (
 			patch("asn_module.asn_module.doctype.asn.asn.frappe.db.has_column", return_value=False),
 			patch("asn_module.asn_module.doctype.asn.asn.frappe.get_all") as get_all,
 		):
-			asn._delete_linked_draft_purchase_receipts()
+			asn._delete_linked_draft_receipts()
 
 		get_all.assert_not_called()
 
@@ -742,7 +742,7 @@ class TestASN(IntegrationTestCase):
 			with self.assertRaises(frappe.LinkExistsError):
 				asn.on_trash()
 
-	def test_before_cancel_deletes_linked_draft_purchase_receipts(self):
+	def test_before_cancel_deletes_linked_draft_receipts(self):
 		asn = make_test_asn()
 		asn.insert(ignore_permissions=True)
 
