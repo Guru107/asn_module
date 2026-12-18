@@ -91,7 +91,7 @@ context("ASN scan station", () => {
 					let rescans = 0;
 					const scan = async (code) => {
 						let result = await post(code);
-						if (JSON.stringify(result.body).includes("Scan it again")) {
+						for (let i = 0; i < 3 && JSON.stringify(result.body).includes("Scan it again"); i++) {
 							rescans += 1;
 							result = await post(code);
 						}
