@@ -208,6 +208,31 @@ def seed_supplier_large_po_context():
 
 
 @frappe.whitelist(methods=["POST"])
+def seed_asn_status_context():
+	"""Submitted ASNs whose status is Received and Closed, for the desk indicator spec."""
+	_assert_e2e_seeders_enabled()
+
+	from asn_module.asn_module.doctype.asn.test_asn import (
+		create_purchase_order,
+		make_test_asn,
+	)
+
+	names = {}
+	for status in ("Received", "Closed"):
+		asn = make_test_asn(
+			purchase_order=create_purchase_order(qty=10),
+			supplier_invoice_no=f"STATUS-{frappe.generate_hash(length=8)}",
+			qty=10,
+		)
+		asn.insert(ignore_permissions=True)
+		asn.submit()
+		# Display-only seed: the spec checks how status is shown, not how it is computed.
+		asn.db_set("status", status)
+		names[status] = asn.name
+	return names
+
+
+@frappe.whitelist(methods=["POST"])
 def seed_asn_with_items():
 	_assert_e2e_seeders_enabled()
 

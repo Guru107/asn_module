@@ -42,4 +42,27 @@ context("ASN desk", () => {
 			qty: 7,
 		});
 	});
+
+	it("shows the real status in the list and on the form badge", () => {
+		cy.seed_context("asn_module.utils.cypress_helpers.seed_asn_status_context").then(
+			(names) => {
+				cy.visit(route("asn"));
+				["Received", "Closed"].forEach((status) => {
+					cy.contains(".list-row", names[status], { timeout: 20000 })
+						.find(".indicator-pill")
+						.should("contain", status);
+				});
+				cy.visit(route(`asn/${names.Received}`));
+				cy.get(".page-head .indicator-pill", { timeout: 20000 }).should(
+					"contain",
+					"Received"
+				);
+				cy.visit(route(`asn/${names.Closed}`));
+				cy.get(".page-head .indicator-pill", { timeout: 20000 }).should(
+					"contain",
+					"Closed"
+				);
+			}
+		);
+	});
 });
