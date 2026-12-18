@@ -881,6 +881,7 @@ class TestBulkRowFieldChecks(IntegrationTestCase):
 			error = self._first_error(self._line(invoice_date=bad))
 			self.assertEqual((error["row_number"], error["field"]), (2, "supplier_invoice_date"))
 			self.assertEqual(error["invoice_no"], "INV-1")
+			self.assertEqual(frappe.local.message_log, [])
 
 	def test_invoice_date_is_normalised_to_iso(self):
 		rows = parse_bulk_csv_content(self._line(invoice_date="31/12/2026"))

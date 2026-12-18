@@ -6,8 +6,9 @@ from collections.abc import Callable
 from dataclasses import dataclass
 
 import frappe
+from dateutil import parser as date_parser
 from frappe import _
-from frappe.utils import escape_html, flt, getdate
+from frappe.utils import escape_html, flt
 
 from asn_module.asn_module.doctype.asn.asn import remaining_qty_by_purchase_order_item
 from asn_module.stock_cap.api import asn_rows_cap_check, breaches_for_asn_rows
@@ -315,8 +316,9 @@ def parse_optional_date(value: str | None, *, row_number: int, field: str, invoi
 	if not text:
 		return ""
 	try:
-		return getdate(text).isoformat()
-	except Exception:  # getdate raises ValidationError or a parser error for unreadable text
+		# Same parse as frappe getdate, minus its frappe.throw (which queues a stray popup message).
+		return date_parser.parse(text, dayfirst=False).date().isoformat()
+	except (ValueError, OverflowError):
 		raise _row_error(
 			row_number, field, invoice_no, _("Row {0}: {1} is not a valid date.").format(row_number, field)
 		) from None
