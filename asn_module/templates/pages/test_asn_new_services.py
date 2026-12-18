@@ -130,7 +130,7 @@ class TestServiceUtilities(IntegrationTestCase):
 		csv_content = _bulk_csv_content(
 			"INV-1,"
 			f"{_test_dates()['supplier_invoice_date']},{_test_dates()['expected_delivery_date']},"
-			f"LR-1,{_test_dates()['lr_date']},TR-1,,,250,PO-0001,1,ITEM-001,10,25"
+			f"LR-1,{_test_dates()['lr_date']},TR-1,MH12AB1234,,250,PO-0001,1,ITEM-001,10,25"
 		)
 
 		rows = parse_bulk_csv_content(csv_content)
@@ -855,6 +855,44 @@ class TestBulkUploadStockCapRealPipeline(IntegrationTestCase):
 
 		validation_queries(2)  # warm metadata and permission caches
 		self.assertEqual(validation_queries(40), validation_queries(2))
+
+
+class TestBulkRowFieldChecks(IntegrationTestCase):
+	def _line(self, *, invoice_no="INV-1", invoice_date=None, vehicle="MH12AB1234") -> bytes:
+		dates = _test_dates()
+		invoice_date = dates["supplier_invoice_date"] if invoice_date is None else invoice_date
+		return _bulk_csv_content(
+			f"{invoice_no},{invoice_date},{dates['expected_delivery_date']},,,,{vehicle},,250,PO-0001,1,ITEM-001,10,25"
+		)
+
+	def _first_error(self, content: bytes) -> dict:
+		with self.assertRaises(PortalValidationError) as ctx:
+			parse_bulk_csv_content(content)
+		return ctx.exception.errors[0]
+
+	def test_blank_vehicle_number_is_a_row_error_with_invoice_no(self):
+		error = self._first_error(self._line(vehicle=""))
+		self.assertEqual(
+			(error["row_number"], error["invoice_no"], error["field"]), (2, "INV-1", "vehicle_number")
+		)
+
+	def test_unreadable_invoice_date_is_a_row_error(self):
+		for bad in ("soon", "2026-13-45"):
+			error = self._first_error(self._line(invoice_date=bad))
+			self.assertEqual((error["row_number"], error["field"]), (2, "supplier_invoice_date"))
+			self.assertEqual(error["invoice_no"], "INV-1")
+			self.assertEqual(frappe.local.message_log, [])
+
+	def test_invoice_date_is_normalised_to_iso(self):
+		rows = parse_bulk_csv_content(self._line(invoice_date="31/12/2026"))
+		self.assertEqual(rows[0].supplier_invoice_date, "2026-12-31")
+
+	def test_invoice_no_over_140_characters_is_a_row_error_without_html(self):
+		error = self._first_error(self._line(invoice_no="X" * 141))
+		self.assertEqual((error["row_number"], error["field"]), (2, "supplier_invoice_no"))
+		self.assertEqual(error["invoice_no"], "X" * 141)
+		self.assertNotIn("<", error["message"])
+		self.assertEqual(len(parse_bulk_csv_content(self._line(invoice_no="X" * 140))), 1)
 
 
 class TestBulkUploadBounds(IntegrationTestCase):

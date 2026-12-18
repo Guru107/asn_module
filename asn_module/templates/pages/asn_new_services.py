@@ -6,6 +6,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 
 import frappe
+from dateutil import parser as date_parser
 from frappe import _
 from frappe.utils import escape_html, flt
 
@@ -161,6 +162,13 @@ def parse_bulk_csv_content(content: bytes) -> list[ParsedBulkRow]:
 				row_number=line_no,
 				invoice_no=invoice_no,
 			)
+			supplier_invoice_date = parse_optional_date(
+				raw.get("supplier_invoice_date"),
+				row_number=line_no,
+				field="supplier_invoice_date",
+				invoice_no=invoice_no,
+			)
+			validate_row_text_fields(raw, row_number=line_no, invoice_no=invoice_no)
 		except PortalValidationError as exc:
 			errors.extend(exc.errors)
 			continue
@@ -169,7 +177,7 @@ def parse_bulk_csv_content(content: bytes) -> list[ParsedBulkRow]:
 			ParsedBulkRow(
 				row_number=line_no,
 				supplier_invoice_no=invoice_no,
-				supplier_invoice_date=(raw.get("supplier_invoice_date") or "").strip(),
+				supplier_invoice_date=supplier_invoice_date,
 				expected_delivery_date=(raw.get("expected_delivery_date") or "").strip(),
 				lr_no=(raw.get("lr_no") or "").strip(),
 				lr_date=(raw.get("lr_date") or "").strip(),
@@ -294,6 +302,44 @@ def parse_number(value: str, *, row_number: int, field: str, invoice_no: str | N
 			]
 		)
 	return number
+
+
+def _row_error(row_number: int, field: str, invoice_no: str | None, message: str) -> PortalValidationError:
+	return PortalValidationError(
+		[error_entry(row_number=row_number, field=field, invoice_no=invoice_no, message=message)]
+	)
+
+
+def parse_optional_date(value: str | None, *, row_number: int, field: str, invoice_no: str | None) -> str:
+	"""Blank stays blank; anything else must be a date, returned as ISO so the DB never sees raw text."""
+	text = (value or "").strip()
+	if not text:
+		return ""
+	try:
+		# Same parse as frappe getdate, minus its frappe.throw (which queues a stray popup message).
+		return date_parser.parse(text, dayfirst=False).date().isoformat()
+	except (ValueError, OverflowError):
+		raise _row_error(
+			row_number, field, invoice_no, _("Row {0}: {1} is not a valid date.").format(row_number, field)
+		) from None
+
+
+def validate_row_text_fields(raw: dict, *, row_number: int, invoice_no: str) -> None:
+	max_length = frappe.get_meta("ASN").get_field("supplier_invoice_no").length or 140  # Data default
+	if len(invoice_no) > max_length:
+		raise _row_error(
+			row_number,
+			"supplier_invoice_no",
+			invoice_no,
+			_("Row {0}: supplier_invoice_no is longer than {1} characters.").format(row_number, max_length),
+		)
+	if not (raw.get("vehicle_number") or "").strip():
+		raise _row_error(
+			row_number,
+			"vehicle_number",
+			invoice_no,
+			_("Row {0}: vehicle_number is required.").format(row_number),
+		)
 
 
 def _is_zero(text: str) -> bool:

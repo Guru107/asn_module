@@ -191,7 +191,7 @@ class TestASNNewPortalPage(IntegrationTestCase):
 		csv_content = _bulk_csv_content(
 			"INV-1,"
 			f"{_test_dates()['supplier_invoice_date']},{_test_dates()['expected_delivery_date']},"
-			f"LR-1,{_test_dates()['lr_date']},TR-1,,,250,PO-0001,1,ITEM-001,10,25"
+			f"LR-1,{_test_dates()['lr_date']},TR-1,MH12AB1234,,250,PO-0001,1,ITEM-001,10,25"
 		)
 		request = SimpleNamespace(
 			files={"bulk_items_csv": SimpleNamespace(filename="items.csv", stream=BytesIO(csv_content))}
@@ -210,7 +210,7 @@ class TestASNNewPortalPage(IntegrationTestCase):
 		csv_content = _bulk_csv_content(
 			"INV-1,"
 			f"{_test_dates()['supplier_invoice_date']},{_test_dates()['expected_delivery_date']},"
-			f"LR-1,{_test_dates()['lr_date']},TR-1,,,250,PO-0001,1,ITEM-001,10,"
+			f"LR-1,{_test_dates()['lr_date']},TR-1,MH12AB1234,,250,PO-0001,1,ITEM-001,10,"
 		)
 		request = SimpleNamespace(
 			files={"bulk_items_csv": SimpleNamespace(filename="items.csv", stream=BytesIO(csv_content))}
@@ -224,7 +224,7 @@ class TestASNNewPortalPage(IntegrationTestCase):
 		csv_content = _bulk_csv_content(
 			"INV-1,"
 			f"{_test_dates()['supplier_invoice_date']},{_test_dates()['expected_delivery_date']},"
-			f"LR-1,{_test_dates()['lr_date']},TR-1,,,250,PO-0001,1,ITEM-001,10,-1"
+			f"LR-1,{_test_dates()['lr_date']},TR-1,MH12AB1234,,250,PO-0001,1,ITEM-001,10,-1"
 		)
 		request = SimpleNamespace(
 			files={"bulk_items_csv": SimpleNamespace(filename="items.csv", stream=BytesIO(csv_content))}
@@ -239,7 +239,7 @@ class TestASNNewPortalPage(IntegrationTestCase):
 		csv_content = _bulk_csv_content(
 			"INV-1,"
 			f"{_test_dates()['supplier_invoice_date']},{_test_dates()['expected_delivery_date']},"
-			f"LR-1,{_test_dates()['lr_date']},TR-1,,,,PO-0001,1,ITEM-001,10,25"
+			f"LR-1,{_test_dates()['lr_date']},TR-1,MH12AB1234,,,PO-0001,1,ITEM-001,10,25"
 		)
 		request = SimpleNamespace(
 			files={"bulk_items_csv": SimpleNamespace(filename="items.csv", stream=BytesIO(csv_content))}
@@ -265,7 +265,7 @@ class TestASNNewPortalPage(IntegrationTestCase):
 
 	def test_parse_bulk_csv_rows_accepts_100_item_rows(self):
 		rows = [
-			f"INV-100,{_test_dates()['supplier_invoice_date']},{_test_dates()['expected_delivery_date']},,,,,,1000,PO-100,{idx},ITEM-001,1,10"
+			f"INV-100,{_test_dates()['supplier_invoice_date']},{_test_dates()['expected_delivery_date']},,,,MH12AB1234,,1000,PO-100,{idx},ITEM-001,1,10"
 			for idx in range(1, 101)
 		]
 		csv_text = (
@@ -1192,7 +1192,7 @@ class TestASNNewPortalPage(IntegrationTestCase):
 		csv_content = _bulk_csv_content(
 			"INV-1,"
 			f"{_test_dates()['supplier_invoice_date']},{_test_dates()['expected_delivery_date']},"
-			f"LR-1,{_test_dates()['lr_date']},TR-1,,,250,PO-0001,,ITEM-001,10,25"
+			f"LR-1,{_test_dates()['lr_date']},TR-1,MH12AB1234,,250,PO-0001,,ITEM-001,10,25"
 		)
 		request = SimpleNamespace(
 			files={"bulk_items_csv": SimpleNamespace(filename="items.csv", stream=BytesIO(csv_content))}
