@@ -49,19 +49,17 @@ context("ASN desk", () => {
 				cy.visit(route("asn"));
 				["Received", "Closed"].forEach((status) => {
 					cy.contains(".list-row", names[status], { timeout: 20000 })
-						.find(".indicator-pill")
+						.find(".indicator-pill, .es-badge")
 						.should("contain", status);
 				});
 				cy.visit(route(`asn/${names.Received}`));
-				cy.get(".page-head .indicator-pill", { timeout: 20000 }).should(
-					"contain",
-					"Received"
-				);
+				cy.get(".page-head .indicator-pill, .page-head .es-badge", {
+					timeout: 20000,
+				}).should("contain", "Received");
 				cy.visit(route(`asn/${names.Closed}`));
-				cy.get(".page-head .indicator-pill", { timeout: 20000 }).should(
-					"contain",
-					"Closed"
-				);
+				cy.get(".page-head .indicator-pill, .page-head .es-badge", {
+					timeout: 20000,
+				}).should("contain", "Closed");
 			}
 		);
 	});
