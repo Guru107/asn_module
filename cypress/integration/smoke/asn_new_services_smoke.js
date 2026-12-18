@@ -1,13 +1,17 @@
 context("ASN New Services smoke", () => {
+	let seeded;
+
 	before(() => {
-		cy.seed_context("asn_module.utils.cypress_helpers.seed_supplier_context").then(
-			(seededData) => {
-				cy.login(seededData.portal_user, seededData.portal_password);
-				cy.request("/api/method/frappe.auth.get_logged_user")
-					.its("body.message")
-					.should("eq", seededData.portal_user);
-			}
-		);
+		cy.seed_context("asn_module.utils.cypress_helpers.seed_supplier_context").then((data) => {
+			seeded = data;
+		});
+	});
+
+	beforeEach(() => {
+		cy.login(seeded.portal_user, seeded.portal_password);
+		cy.request("/api/method/frappe.auth.get_logged_user")
+			.its("body.message")
+			.should("eq", seeded.portal_user);
 	});
 
 	it("asn-new page renders without errors", () => {
