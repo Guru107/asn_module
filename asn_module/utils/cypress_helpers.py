@@ -293,7 +293,15 @@ def seed_asn_supplier_change_context():
 				"supplier_group": ensure_leaf_supplier_group(),
 			}
 		).insert(ignore_permissions=True)
-	return {"asn_name": asn.name, "supplier": asn.supplier, "other_supplier": other}
+	# A second draft under the other supplier, to prove No restores the open ASN's own supplier.
+	other_asn = make_test_asn(purchase_order=create_purchase_order(supplier=other, qty=10), qty=10)
+	other_asn.insert(ignore_permissions=True)
+	return {
+		"asn_name": asn.name,
+		"supplier": asn.supplier,
+		"other_supplier": other,
+		"other_asn_name": other_asn.name,
+	}
 
 
 @frappe.whitelist(methods=["POST"])

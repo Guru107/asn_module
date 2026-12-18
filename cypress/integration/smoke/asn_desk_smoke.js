@@ -66,14 +66,15 @@ context("ASN desk", () => {
 
 	context("changing the supplier", () => {
 		let ctx;
-		const open_draft = () => {
-			cy.visit(route(`asn/${ctx.asn_name}`));
-			cy.window().its("cur_frm.doc.name", { timeout: 20000 }).should("eq", ctx.asn_name);
+		const open_asn = (name) => {
+			cy.visit(route(`asn/${name}`));
+			cy.window().its("cur_frm.doc.name", { timeout: 20000 }).should("eq", name);
 		};
-		const change_supplier = () =>
-			cy.window().then((win) => {
-				win.frappe.confirm = cy.stub().as("confirm");
-				win.cur_frm.set_value("supplier", ctx.other_supplier);
+		const change_supplier = (supplier) =>
+			cy.window().then((win) => win.cur_frm.set_value("supplier", supplier));
+		const prompt_is_open = () =>
+			cy.contains(".modal.show", "Changing supplier will clear all items", {
+				timeout: 10000,
 			});
 
 		beforeEach(() => {
@@ -85,20 +86,30 @@ context("ASN desk", () => {
 		});
 
 		it("asks once and restores the old supplier on No", () => {
-			open_draft();
-			change_supplier();
-			cy.get("@confirm").should("have.been.calledOnce");
-			cy.get("@confirm").then((stub) => stub.getCall(0).args[2]());
+			open_asn(ctx.asn_name);
+			change_supplier(ctx.other_supplier);
+			prompt_is_open();
+			cy.get(".modal.show").should("have.length", 1);
+			cy.contains(".modal.show .btn", "No").click();
 			cy.window().its("cur_frm.doc.supplier").should("eq", ctx.supplier);
-			cy.get("@confirm").should("have.been.calledOnce");
+			cy.get(".modal.show").should("not.exist");
 			cy.window().its("cur_frm.doc.items.length").should("be.gt", 0);
 		});
 
+		it("restores the opened ASN's own supplier after navigating between ASNs", () => {
+			open_asn(ctx.asn_name);
+			cy.window().then((win) => win.frappe.set_route("Form", "ASN", ctx.other_asn_name));
+			cy.window().its("cur_frm.doc.name").should("eq", ctx.other_asn_name);
+			change_supplier(ctx.supplier);
+			prompt_is_open().contains(".btn", "No").click();
+			cy.window().its("cur_frm.doc.supplier").should("eq", ctx.other_supplier);
+			cy.get(".modal.show").should("not.exist");
+		});
+
 		it("clears the items and keeps the new supplier on Yes", () => {
-			open_draft();
-			change_supplier();
-			cy.get("@confirm").should("have.been.calledOnce");
-			cy.get("@confirm").then((stub) => stub.getCall(0).args[1]());
+			open_asn(ctx.asn_name);
+			change_supplier(ctx.other_supplier);
+			prompt_is_open().contains(".btn", "Yes").click();
 			cy.window().its("cur_frm.doc.items.length").should("eq", 0);
 			cy.window().its("cur_frm.doc.supplier").should("eq", ctx.other_supplier);
 		});
@@ -106,9 +117,9 @@ context("ASN desk", () => {
 		it("does not ask on a new ASN with only the blank row", () => {
 			cy.visit(route("asn/new"));
 			cy.window().its("cur_frm.doctype", { timeout: 20000 }).should("eq", "ASN");
-			change_supplier();
+			change_supplier(ctx.other_supplier);
 			cy.window().its("cur_frm.doc.supplier").should("eq", ctx.other_supplier);
-			cy.get("@confirm").should("not.have.been.called");
+			cy.get(".modal.show").should("not.exist");
 		});
 	});
 });

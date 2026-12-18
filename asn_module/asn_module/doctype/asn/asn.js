@@ -21,11 +21,8 @@ frappe.ui.form.on("ASN", {
 	},
 
 	refresh(frm) {
-		// Remember the loaded supplier so answering No can restore it.
-		if (!frm.__last_supplier_set) {
-			frm.__last_supplier_set = true;
-			frm.__last_supplier = frm.doc.supplier;
-		}
+		// Runs on load, navigation and save (not on field change): the supplier No restores.
+		frm.__last_supplier = frm.doc.supplier;
 	},
 
 	supplier(frm) {
