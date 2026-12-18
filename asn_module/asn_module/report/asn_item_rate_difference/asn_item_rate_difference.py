@@ -41,9 +41,8 @@ def _columns():
 		{
 			"label": _("Purchase Order"),
 			"fieldname": "purchase_order",
-			# Data, not Link: v15's query_report.get_filtered_data throws for users who cannot read a
-			# linked doctype, and Accounts User has no Purchase Order read.
-			"fieldtype": "Data",
+			"fieldtype": "Link",
+			"options": "Purchase Order",
 			"width": 150,
 		},
 		{

@@ -1,22 +1,4 @@
-const ASN_STATUS_COLOURS = {
-	Draft: "red",
-	Submitted: "blue",
-	"Partially Received": "orange",
-	Received: "green",
-	Closed: "gray",
-	Cancelled: "red",
-};
-
 frappe.listview_settings["ASN"] = {
-	add_fields: ["status"],
-	// Frappe falls back to the docstatus label without this; the form badge reads it too.
-	get_indicator(doc) {
-		return [
-			__(doc.status),
-			ASN_STATUS_COLOURS[doc.status] || "gray",
-			`status,=,${doc.status}`,
-		];
-	},
 	onload(listview) {
 		listview.page.add_inner_button(__("Bulk Upload ASN"), () => {
 			show_asn_bulk_upload_dialog();

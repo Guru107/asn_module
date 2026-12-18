@@ -24,7 +24,6 @@ def after_install():
 	setup_scr_fields()
 	setup_pi_fields()
 	create_notifications()
-	grant_stock_manager_branch_read()
 
 
 def after_migrate():
@@ -34,4 +33,3 @@ def after_migrate():
 	setup_pi_fields()
 	# Idempotent by name; sites that installed before the templates existed pick them up here.
 	create_notifications()
-	grant_stock_manager_branch_read()
