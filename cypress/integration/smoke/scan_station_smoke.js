@@ -97,14 +97,15 @@ context("ASN scan station", () => {
 						}
 						return result;
 					};
-					for (const { scan_code } of asns) {
-						const results = await Promise.all([scan(scan_code), scan(scan_code)]);
-						results.forEach(({ ok, body }) => {
-							expect(ok, JSON.stringify(body)).to.eq(true);
-							expect(body.message.success, JSON.stringify(body)).to.eq(true);
-							expect(body.message.name).to.be.a("string").and.not.empty;
-						});
-					}
+					// Fire every pair at once so each code's two scans land together.
+					const all = await Promise.all(
+						asns.flatMap(({ scan_code }) => [scan(scan_code), scan(scan_code)])
+					);
+					all.forEach(({ ok, body }) => {
+						expect(ok, JSON.stringify(body)).to.eq(true);
+						expect(body.message.success, JSON.stringify(body)).to.eq(true);
+						expect(body.message.name).to.be.a("string").and.not.empty;
+					});
 					cy.log(`rescans after a lost lock race: ${rescans}`);
 				});
 				asns.forEach(({ asn_name }) => {

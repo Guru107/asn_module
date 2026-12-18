@@ -140,7 +140,7 @@ def seed_scan_station_context():
 	}
 
 
-RACE_ASN_COUNT = 5
+RACE_ASN_COUNT = 20
 
 
 @frappe.whitelist(methods=["POST"])
