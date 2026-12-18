@@ -1,5 +1,6 @@
 import frappe
 from frappe import _
+from frappe.model.document import Document
 from frappe.rate_limiter import rate_limit
 from frappe.utils import cint
 
@@ -212,7 +213,7 @@ def _is_cancelled(doc) -> bool:
 	return cint(docstatus if docstatus is not None else getattr(doc, "docstatus", 0)) == 2
 
 
-def _payload_from_scan_code_registry(scan_doc: frappe.model.document.Document, device_info: str) -> dict:
+def _payload_from_scan_code_registry(scan_doc: Document, device_info: str) -> dict:
 	return {
 		"action": scan_doc.action_key,
 		"source_doctype": scan_doc.source_doctype,
