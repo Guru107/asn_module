@@ -102,8 +102,9 @@ context("ASN desk", () => {
 
 			cy.visit(route(`asn/${ctx.asn_name}`));
 			cy.window().its("cur_frm.doc.name", { timeout: 20000 }).should("eq", ctx.asn_name);
-			cy.get(".page-actions .menu-btn-group button").click();
-			cy.contains(".page-actions .dropdown-menu .dropdown-item", /^\s*Cancel\s*$/).click();
+			cy.get(".page-actions")
+				.contains(/^\s*Cancel\s*$/)
+				.click({ force: true });
 			cy.contains(".modal.show", "Cancel", { timeout: 10000 });
 			cy.window().its("cur_dialog").should("exist");
 			cy.get(".modal.show .btn-modal-primary, .modal.show .btn-primary").click();

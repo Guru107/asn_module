@@ -70,7 +70,7 @@ context("ASN scan station", () => {
 				cy.get(".scan-input", { timeout: 20000 }).should("be.visible");
 				// Same POST the station sends. Each ASN is raced separately to raise the chance of a collision.
 				cy.window().then(async (win) => {
-					const scan = (code) =>
+					const post = (code) =>
 						win
 							.fetch("/api/method/asn_module.qr_engine.dispatch.dispatch", {
 								method: "POST",
@@ -85,6 +85,18 @@ context("ASN scan station", () => {
 								ok: response.ok,
 								body: await response.json(),
 							}));
+					// dispatch answers a lost lock race (deadlock, or MariaDB snapshot isolation on
+					// Frappe 16) with "Scan it again": nothing saved, the rescan finds the winner's
+					// draft. That is the station's documented recovery, so scan once more.
+					let rescans = 0;
+					const scan = async (code) => {
+						let result = await post(code);
+						if (JSON.stringify(result.body).includes("Scan it again")) {
+							rescans += 1;
+							result = await post(code);
+						}
+						return result;
+					};
 					for (const { scan_code } of asns) {
 						const results = await Promise.all([scan(scan_code), scan(scan_code)]);
 						results.forEach(({ ok, body }) => {
@@ -93,6 +105,7 @@ context("ASN scan station", () => {
 							expect(body.message.name).to.be.a("string").and.not.empty;
 						});
 					}
+					cy.log(`rescans after a lost lock race: ${rescans}`);
 				});
 				asns.forEach(({ asn_name }) => {
 					cy.call("frappe.client.get_count", {

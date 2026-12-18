@@ -68,13 +68,10 @@ context("ASN New Services smoke", () => {
 			.should("contain", "Row 2: rate is not a number")
 			.and("contain", "Row 3: supplier_invoice_amount is not a number");
 		// The portal user cannot read ASNs over REST; count as Administrator.
-		cy.login();
-		cy.call("frappe.client.get_count", {
+		cy.seed_context("frappe.client.get_count", {
 			doctype: "ASN",
 			filters: [["supplier_invoice_no", "like", "NONNUM-%"]],
-		})
-			.its("message")
-			.should("eq", 0);
+		}).should("eq", 0);
 	});
 });
 
