@@ -21,8 +21,11 @@ frappe.ui.form.on("ASN", {
 	},
 
 	refresh(frm) {
-		// Runs on load, navigation and save (not on field change): the supplier No restores.
-		frm.__last_supplier = frm.doc.supplier;
+		// frm is reused across records and refresh also fires on field change: reset only per record.
+		if (frm.__last_supplier_doc !== frm.doc.name) {
+			frm.__last_supplier_doc = frm.doc.name;
+			frm.__last_supplier = frm.doc.supplier;
+		}
 	},
 
 	supplier(frm) {
