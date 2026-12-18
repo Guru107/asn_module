@@ -115,6 +115,15 @@ context("ASN New portal smoke", () => {
 				headCells.forEach((cell, i) => {
 					const h = cell.getBoundingClientRect();
 					const r = rowCells[i].getBoundingClientRect();
+					if (i === headCells.length - 1) {
+						// the remove cell is centred in its track, so compare centres
+						const centre = (rect) => (rect.left + rect.right) / 2;
+						expect(
+							Math.abs(centre(h) - centre(r)),
+							`column ${i} centre`
+						).to.be.at.most(2);
+						return;
+					}
 					expect(Math.abs(h.left - r.left), `column ${i} left`).to.be.at.most(2);
 					expect(Math.abs(h.right - r.right), `column ${i} right`).to.be.at.most(2);
 				});
