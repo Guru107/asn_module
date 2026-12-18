@@ -8,7 +8,7 @@ from frappe.query_builder import Case
 from frappe.query_builder.functions import IfNull, Sum
 from frappe.utils import cint, flt
 
-from asn_module.handlers.gate_pass_create import gate_pass_receive_qty
+from asn_module.handlers.gate_pass_create import _set_field, gate_pass_receive_qty
 from asn_module.handlers.utils import (
 	fill_custom_fiscal_year,
 	refuse_repeat_asn_booking,
@@ -94,6 +94,8 @@ def _create_receipt_from_asn(asn, source_name: str) -> dict:
 	purchase_order, purchase_order_items = _get_single_purchase_order(asn)
 	pr = make_purchase_receipt(purchase_order, args={"filtered_children": purchase_order_items})
 	_apply_asn_fields(pr, asn)
+	# Site-only field: only Material ASNs reach here (Job ASNs become Subcontracting Receipts).
+	_set_field(pr, "custom_purchase_receipt_type", "Material")
 	fill_custom_fiscal_year(pr)
 
 	pr.insert()

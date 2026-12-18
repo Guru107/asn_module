@@ -325,6 +325,30 @@ def apply_receipt_site_requirements(receipt):
 	return receipt
 
 
+def ensure_receipt_type_field() -> bool:
+	"""Create the site-only ``custom_purchase_receipt_type`` field if missing; return whether it was created.
+
+	Mirrors the production field, including its "Job" default. Adding a column commits, so the
+	caller deletes the field itself when it must not outlive the run.
+	"""
+	if frappe.get_meta("Purchase Receipt").has_field("custom_purchase_receipt_type"):
+		return False
+	from frappe.custom.doctype.custom_field.custom_field import create_custom_field
+
+	create_custom_field(
+		"Purchase Receipt",
+		{
+			"fieldname": "custom_purchase_receipt_type",
+			"fieldtype": "Select",
+			"label": "Purchase Receipt Type",
+			"options": "Job\nMaterial\nService",
+			"default": "Job",
+			"insert_after": "supplier",
+		},
+	)
+	return True
+
+
 def message_log_text() -> str:
 	"""Flatten Frappe's message log the way a save warning and a submit block are asserted."""
 	return " ".join(str(entry) for entry in frappe.local.message_log or [])

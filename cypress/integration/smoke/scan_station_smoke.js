@@ -42,5 +42,14 @@ context("ASN scan station", () => {
 			.and("have.attr", "href")
 			.and("include", "/purchase-receipt/");
 		cy.get(".scan-input").should("be.focused");
+		// Gate Pass Mode is off: the receipt is a Material receipt, not the site's "Job" default.
+		cy.get('a[href*="/purchase-receipt/"]')
+			.invoke("attr", "href")
+			.then((href) => {
+				const name = decodeURIComponent(href.split("/purchase-receipt/")[1]);
+				cy.request(`/api/resource/Purchase Receipt/${encodeURIComponent(name)}`)
+					.its("body.data.custom_purchase_receipt_type")
+					.should("eq", "Material");
+			});
 	});
 });
