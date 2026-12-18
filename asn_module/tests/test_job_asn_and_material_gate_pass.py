@@ -649,6 +649,14 @@ class TestJobAsnReceiptTracking(IntegrationTestCase):
 		totals = _fetch_in_transit([finished_good.item_code], [finished_good.warehouse], branch_by_warehouse)
 		return flt(totals.get(("_Test Job ASN Branch", finished_good.item_code)))
 
+	def test_cancelling_the_job_asn_deletes_its_draft_receipt(self):
+		# Regression #236: the draft could never be submitted once its ASN was cancelled.
+		asn, _code, _finished_good, receipt = self._scanned_receipt(2)
+
+		asn.cancel()
+
+		self.assertFalse(frappe.db.exists("Subcontracting Receipt", receipt.name))
+
 	def test_a_full_receipt_marks_the_job_asn_received_and_a_rescan_creates_nothing(self):
 		asn, code, finished_good, receipt = self._scanned_receipt(shipped_qty=10)
 		asn_item = asn.items[0].name

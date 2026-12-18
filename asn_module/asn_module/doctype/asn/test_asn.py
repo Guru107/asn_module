@@ -2,7 +2,7 @@ import json
 from contextlib import contextmanager
 from html import unescape
 from types import SimpleNamespace
-from unittest.mock import patch
+from unittest.mock import call, patch
 
 import frappe
 from frappe.utils import add_days, flt, nowdate, today
@@ -761,7 +761,9 @@ class TestASN(IntegrationTestCase):
 		):
 			asn.cancel()
 
-		mock_delete.assert_called_once_with("Purchase Receipt", "PR-DRAFT-1")
+		mock_delete.assert_has_calls(
+			[call("Purchase Receipt", "PR-DRAFT-1"), call("Subcontracting Receipt", "PR-DRAFT-1")]
+		)
 
 	def _set_received_qty_in_db(self, asn, *received):
 		# Handlers write received_qty in SQL; update_receipt_status must read it from there.
