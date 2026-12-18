@@ -478,6 +478,30 @@ class TestJobAsnPortal(IntegrationTestCase):
 
 		self.assertIn("remaining", str(raised.exception).lower())
 
+	def test_shipped_qty_already_declared_on_another_open_asn_is_refused(self):
+		subcontracting_order = TestSubcontractingHandlers()._make_integration_subcontracting_order()
+		finished_good = subcontracting_order.items[0]
+		remaining = flt(finished_good.qty) - flt(finished_good.received_qty)
+
+		def raise_job_asn(invoice_prefix: str):
+			return create_job_asn_for_supplier(
+				supplier=subcontracting_order.supplier,
+				subcontracting_order=subcontracting_order.name,
+				header={
+					"supplier_invoice_no": f"{invoice_prefix}-{frappe.generate_hash(length=8)}",
+					"supplier_invoice_date": today(),
+					"vehicle_number": "MH12AB1234",
+					"supplier_invoice_amount": 1,
+				},
+				lines=[{"subcontracting_order_item": finished_good.name, "qty": remaining}],
+			)
+
+		raise_job_asn("JOB-FIRST")
+		with self.assertRaises(frappe.ValidationError) as raised:
+			raise_job_asn("JOB-AGAIN")
+
+		self.assertIn("exceeds remaining subcontracting order qty 0", str(raised.exception).lower())
+
 	def test_a_duplicate_subcontracting_order_line_is_refused(self):
 		subcontracting_order = TestSubcontractingHandlers()._make_integration_subcontracting_order()
 		finished_good = subcontracting_order.items[0]
@@ -501,7 +525,9 @@ class TestJobAsnPortal(IntegrationTestCase):
 
 	def test_shipped_qty_equal_to_the_remaining_qty_is_not_refused_by_float_noise(self):
 		# 0.3 - 0.1 is 0.19999999999999998 as a raw float.
-		asn = SimpleNamespace(items=[SimpleNamespace(idx=1, subcontracting_order_item="SCO-ITEM-1", qty=0.2)])
+		asn = SimpleNamespace(
+			name="ASN-FLOAT", items=[SimpleNamespace(idx=1, subcontracting_order_item="SCO-ITEM-1", qty=0.2)]
+		)
 		order_line = frappe._dict(name="SCO-ITEM-1", qty=0.3, received_qty=0.1)
 		with patch.object(frappe, "get_all", return_value=[order_line]):
 			ASN._validate_subcontracting_lines(asn)
