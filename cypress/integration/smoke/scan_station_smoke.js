@@ -52,4 +52,14 @@ context("ASN scan station", () => {
 					.should("eq", "Material");
 			});
 	});
+
+	it("second scan of the same code opens the existing document instead of failing", () => {
+		cy.visit(route("scan-station"));
+		cy.get(".scan-input", { timeout: 20000 }).should("be.visible");
+		cy.get(".scan-input").clear();
+		cy.get(".scan-input").type(seededData.scan_code);
+		cy.contains(/Existing .*Purchase Receipt/, { timeout: 20000 }).should("be.visible");
+		cy.get('a[href*="/purchase-receipt/"]').should("be.visible");
+		cy.get(".scan-error").should("not.be.visible");
+	});
 });

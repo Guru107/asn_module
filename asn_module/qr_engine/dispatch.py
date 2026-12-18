@@ -89,6 +89,8 @@ def _log_scan(
 	result_name: str | None = None,
 	error_message: str | None = None,
 ) -> None:
+	# ignore_links: a concurrent scan's receipt is found by the handler's locking read but not by the
+	# link check's older snapshot; this system log row must not fail the scan over it.
 	frappe.get_doc(
 		{
 			"doctype": "Scan Log",
@@ -102,7 +104,7 @@ def _log_scan(
 			"result_name": result_name,
 			"error_message": error_message,
 		}
-	).insert(ignore_permissions=True)
+	).insert(ignore_permissions=True, ignore_links=True)
 
 
 def _call_handler(handler_method: str, source_doctype: str, source_name: str, payload: dict) -> dict:
