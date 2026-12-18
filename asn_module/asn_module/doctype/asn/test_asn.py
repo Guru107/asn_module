@@ -1140,6 +1140,8 @@ class TestRemainingQtyAfterReturn(IntegrationTestCase):
 		20.005 is inside that tolerance. A further 0.01 crosses it. The displayed Remaining Qty stays 20.
 		"""
 		po, _asn, _purchase_return = self._accept_and_return(ordered=100, accepted=100, returned=10)
+		# The tolerance is about fractions, so the UOM must allow them.
+		frappe.db.set_value("UOM", po.items[0].uom, "must_be_whole_number", 0)
 		with _over_receipt_allowance(item_code=po.items[0].item_code, item_allowance=10, stock_allowance=0):
 			self.assertEqual(self._offered_qty(po), 20)
 			make_test_asn(purchase_order=po, qty=20.005).insert(ignore_permissions=True)
