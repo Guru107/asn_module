@@ -271,6 +271,40 @@ def seed_rate_difference_context():
 
 
 @frappe.whitelist(methods=["POST"])
+def seed_asn_supplier_change_context():
+	"""A draft ASN with items and a second supplier, for the desk supplier-change spec."""
+	_assert_e2e_seeders_enabled()
+
+	from asn_module.asn_module.doctype.asn.test_asn import (
+		create_purchase_order,
+		make_test_asn,
+	)
+
+	asn = make_test_asn(purchase_order=create_purchase_order(qty=10), qty=10)
+	asn.insert(ignore_permissions=True)
+
+	other = "Supplier Change E2E"
+	if not frappe.db.exists("Supplier", other):
+		frappe.get_doc(
+			{
+				"doctype": "Supplier",
+				"supplier_name": other,
+				"supplier_type": "Company",
+				"supplier_group": ensure_leaf_supplier_group(),
+			}
+		).insert(ignore_permissions=True)
+	# A second draft under the other supplier, to prove No restores the open ASN's own supplier.
+	other_asn = make_test_asn(purchase_order=create_purchase_order(supplier=other, qty=10), qty=10)
+	other_asn.insert(ignore_permissions=True)
+	return {
+		"asn_name": asn.name,
+		"supplier": asn.supplier,
+		"other_supplier": other,
+		"other_asn_name": other_asn.name,
+	}
+
+
+@frappe.whitelist(methods=["POST"])
 def seed_asn_with_items():
 	_assert_e2e_seeders_enabled()
 

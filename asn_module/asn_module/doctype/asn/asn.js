@@ -20,23 +20,41 @@ frappe.ui.form.on("ASN", {
 		});
 	},
 
+	refresh(frm) {
+		// frm is reused across records and refresh also fires on field change: reset only per record.
+		if (frm.__last_supplier_doc !== frm.doc.name) {
+			frm.__last_supplier_doc = frm.doc.name;
+			frm.__last_supplier = frm.doc.supplier;
+		}
+	},
+
 	supplier(frm) {
-		if (frm.doc.items && frm.doc.items.length) {
-			frappe.confirm(
-				__("Changing supplier will clear all items. Continue?"),
-				function () {
-					frm.clear_table("items");
-					frm.refresh_field("items");
-					frm.doc.__last_supplier = frm.doc.supplier;
-				},
-				function () {
-					frm.set_value("supplier", frm.doc.__last_supplier || "");
-				}
-			);
+		if (frm.__restoring_supplier) {
 			return;
 		}
-
-		frm.doc.__last_supplier = frm.doc.supplier;
+		// The blank starting row of a new form is not an item.
+		const has_items = (frm.doc.items || []).some(
+			(row) => row.item_code || row.purchase_order || row.subcontracting_order
+		);
+		if (!has_items) {
+			frm.__last_supplier = frm.doc.supplier;
+			return;
+		}
+		frappe.confirm(
+			__("Changing supplier will clear all items. Continue?"),
+			function () {
+				frm.clear_table("items");
+				frm.refresh_field("items");
+				frm.__last_supplier = frm.doc.supplier;
+			},
+			function () {
+				// Restoring fires this handler again; skip it so the prompt shows once.
+				frm.__restoring_supplier = true;
+				frm.set_value("supplier", frm.__last_supplier || "").finally(() => {
+					frm.__restoring_supplier = false;
+				});
+			}
+		);
 	},
 });
 
