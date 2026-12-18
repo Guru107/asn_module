@@ -169,6 +169,7 @@ def search_purchase_order_items(
 	rows = frappe.get_all(
 		"Purchase Order Item",
 		filters={"parent": purchase_order},
+		order_by="idx asc",
 		fields=["name", "idx", "item_code", "item_name", "uom", "rate", "qty"],
 		limit_page_length=0,
 	)

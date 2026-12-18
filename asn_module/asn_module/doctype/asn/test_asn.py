@@ -882,6 +882,26 @@ class TestASN(IntegrationTestCase):
 		self.assertEqual(items[0]["purchase_order_item"], po.items[0].name)
 		self.assertEqual(items[0]["qty"], 4)
 
+	def test_purchase_order_lines_are_offered_in_idx_order_on_desk_and_portal(self):
+		from asn_module.templates.pages import asn_new_search
+
+		po = create_purchase_order(item_count=3, unique_items=True)
+		# Scramble creation so a default (creation-based) read cannot return idx order by luck.
+		for row, creation in zip(po.items, ("2020-01-02", "2020-01-03", "2020-01-01"), strict=True):
+			frappe.db.set_value("Purchase Order Item", row.name, "creation", creation)
+
+		with (
+			patch.object(asn_new_search, "_get_supplier", return_value=po.supplier),
+			patch.object(
+				asn_new_search, "get_open_purchase_orders_for_supplier", return_value=[SimpleNamespace()]
+			),
+		):
+			portal = asn_new_search.search_purchase_order_items(purchase_order=po.name)
+
+		expected = [row.item_code for row in po.items]
+		self.assertEqual([r["item_code"] for r in get_purchase_order_items(po.name)], expected)
+		self.assertEqual([r["value"] for r in portal], expected)
+
 	def test_desk_and_portal_offer_the_same_remaining_qty_ignoring_cancelled_asns(self):
 		"""Ordered 10, 4 still shipped, 9 withdrawn. Both doors offer 6, and 7 is refused."""
 		po = build_purchase_order_with_mandatory_fields(

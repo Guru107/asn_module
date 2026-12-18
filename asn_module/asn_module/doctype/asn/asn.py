@@ -781,6 +781,7 @@ def get_purchase_order_items(purchase_order: str, asn_name: str | None = None) -
 	po_items = frappe.get_all(
 		"Purchase Order Item",
 		filters={"parent": purchase_order},
+		order_by="idx asc",
 		fields=[
 			"name as purchase_order_item",
 			"item_code",
