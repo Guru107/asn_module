@@ -278,8 +278,33 @@ def validate_selected_purchase_orders(
 	return open_po_map
 
 
+def parse_number(value: str, *, row_number: int, field: str, invoice_no: str | None = None) -> float:
+	"""flt() turns text into 0; only let it through when the text really is a number."""
+	text = (value or "").strip()
+	number = flt(text)
+	if number == 0 and not _is_zero(text):
+		raise PortalValidationError(
+			[
+				error_entry(
+					row_number=row_number,
+					field=field,
+					invoice_no=invoice_no,
+					message=_("Row {0}: {1} is not a number.").format(row_number, field),
+				)
+			]
+		)
+	return number
+
+
+def _is_zero(text: str) -> bool:
+	try:
+		return float(text.replace(",", "")) == 0
+	except ValueError:
+		return False
+
+
 def parse_positive_qty(value: str, *, row_number: int, field: str, invoice_no: str | None = None) -> float:
-	qty = flt(value)
+	qty = parse_number(value, row_number=row_number, field=field, invoice_no=invoice_no)
 	if qty > 0:
 		return qty
 	raise PortalValidationError(
@@ -297,7 +322,7 @@ def parse_positive_qty(value: str, *, row_number: int, field: str, invoice_no: s
 def parse_non_negative_rate(
 	value: str, *, row_number: int, field: str, invoice_no: str | None = None
 ) -> float:
-	rate = flt(value)
+	rate = parse_number(value, row_number=row_number, field=field, invoice_no=invoice_no)
 	if rate >= 0:
 		return rate
 	raise PortalValidationError(

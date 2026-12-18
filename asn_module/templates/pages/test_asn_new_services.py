@@ -997,3 +997,22 @@ class TestCreateJobAsnForSupplier(IntegrationTestCase):
 
 		self.assertEqual(messages[0], messages[1])
 		self.assertNotIn(sco.name, messages[0])
+
+
+class TestNonNumericBulkValues(IntegrationTestCase):
+	def test_text_is_not_a_number(self):
+		for fn, kwargs in (
+			(parse_non_negative_rate, {"field": "rate"}),
+			(parse_optional_non_negative_rate, {"field": "rate"}),
+			(parse_positive_qty, {"field": "qty"}),
+		):
+			with self.assertRaises(PortalValidationError) as ctx:
+				fn("x", row_number=2, **kwargs)
+			self.assertIn("is not a number", ctx.exception.errors[0]["message"])
+		with self.assertRaises(PortalValidationError) as ctx:
+			parse_required_supplier_invoice_amount("abc", row_number=2)
+		self.assertIn("Row 2: supplier_invoice_amount is not a number", ctx.exception.errors[0]["message"])
+
+	def test_real_zero_and_thousands_still_parse(self):
+		self.assertEqual(parse_non_negative_rate("0.00", row_number=1, field="rate"), 0.0)
+		self.assertEqual(parse_non_negative_rate("1,000.5", row_number=1, field="rate"), 1000.5)
