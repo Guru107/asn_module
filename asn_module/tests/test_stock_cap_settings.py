@@ -92,3 +92,23 @@ class TestStockCapSettings(IntegrationTestCase):
 		with self.assertRaises(frappe.ValidationError) as ctx:
 			_make_settings(second, [warehouse])
 		self.assertIn(renamed, str(ctx.exception))
+
+
+class TestStockManagerBranchRead(IntegrationTestCase):
+	def _rows(self):
+		return frappe.get_all(
+			"Custom DocPerm",
+			filters={"parent": "Branch", "role": "Stock Manager", "permlevel": 0},
+			fields=["read", "write", "create", "delete"],
+		)
+
+	def test_grant_is_read_only_and_idempotent(self):
+		from asn_module.setup import grant_stock_manager_branch_read
+
+		grant_stock_manager_branch_read()
+		grant_stock_manager_branch_read()
+
+		rows = self._rows()
+		self.assertEqual(len(rows), 1)
+		self.assertEqual((rows[0].read, rows[0].write, rows[0].create, rows[0].delete), (1, 0, 0, 0))
+		self.assertTrue(frappe.db.exists("Custom DocPerm", {"parent": "Branch", "role": "HR User"}))
