@@ -119,7 +119,7 @@ context("ASN desk", () => {
 			open_asn(ctx.asn_name, ctx.supplier);
 			change_supplier(ctx.other_supplier);
 			prompt_is_open();
-			cy.get(".modal.show .btn-primary").click();
+			cy.get(".modal.show .btn-modal-primary, .modal.show .btn-primary").click();
 			cy.window().its("cur_frm.doc.items.length").should("eq", 0);
 			cy.window().its("cur_frm.doc.supplier").should("eq", ctx.other_supplier);
 		});
