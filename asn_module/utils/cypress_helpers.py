@@ -365,6 +365,9 @@ def seed_stock_manager_context():
 	if not frappe.db.exists("Branch", branch):
 		frappe.get_doc({"doctype": "Branch", "branch": branch}).insert(ignore_permissions=True)
 	frappe.delete_doc("ASN Stock Cap Settings", branch, ignore_missing=True, force=True)
+	item_code = "_Cypress Stock Manager Item"
+	_ensure_cypress_item(item_code)
+	frappe.delete_doc("ASN Item Branch Cap", f"{branch}::{item_code}", ignore_missing=True, force=True)
 
 	email = "stock-manager-e2e@example.com"
 	password = "StockMgrE2E!" + frappe.generate_hash(length=6)
@@ -381,7 +384,7 @@ def seed_stock_manager_context():
 		).insert(ignore_permissions=True)
 	update_password(email, password)
 
-	return {"branch": branch, "user": email, "password": password}
+	return {"branch": branch, "item": item_code, "user": email, "password": password}
 
 
 @frappe.whitelist(methods=["POST"])

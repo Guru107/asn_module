@@ -15,7 +15,7 @@ def grant_stock_manager_branch_read() -> None:
 			return
 		add_permission("Branch", "Stock Manager", 0)
 	except Exception as exc:
-		raise type(exc)(f"Could not grant Stock Manager read on Branch: {exc}") from exc
+		raise RuntimeError(f"Could not grant Stock Manager read on Branch: {exc}") from exc
 
 
 def after_install():
