@@ -355,6 +355,36 @@ def _cancel_orphaned_stock_cap_asns(item_code: str) -> None:
 
 
 @frappe.whitelist(methods=["POST"])
+def seed_stock_manager_context():
+	"""A Branch with no Stock Cap Settings, plus a user holding only Stock Manager."""
+	_assert_e2e_seeders_enabled()
+
+	from frappe.utils.password import update_password
+
+	branch = "_Cypress Stock Manager Branch"
+	if not frappe.db.exists("Branch", branch):
+		frappe.get_doc({"doctype": "Branch", "branch": branch}).insert(ignore_permissions=True)
+	frappe.delete_doc("ASN Stock Cap Settings", branch, ignore_missing=True, force=True)
+
+	email = "stock-manager-e2e@example.com"
+	password = "StockMgrE2E!" + frappe.generate_hash(length=6)
+	if not frappe.db.exists("User", email):
+		frappe.get_doc(
+			{
+				"doctype": "User",
+				"email": email,
+				"first_name": "Stock Manager E2E",
+				"send_welcome_email": 0,
+				"user_type": "System User",
+				"roles": [{"role": "Stock Manager"}],
+			}
+		).insert(ignore_permissions=True)
+	update_password(email, password)
+
+	return {"branch": branch, "user": email, "password": password}
+
+
+@frappe.whitelist(methods=["POST"])
 def seed_stock_cap_context():
 	"""Seed a branch with one cap warehouse and an item capped below the PO quantity.
 
