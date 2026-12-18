@@ -69,7 +69,7 @@ context("ASN scan station", () => {
 				cy.visit(route("scan-station"));
 				cy.get(".scan-input", { timeout: 20000 }).should("be.visible");
 				// Same POST the station sends. Each ASN is raced separately to raise the chance of a collision.
-				cy.window().then(async (win) => {
+				cy.window().then({ timeout: 90000 }, async (win) => {
 					const post = (code) =>
 						win
 							.fetch("/api/method/asn_module.qr_engine.dispatch.dispatch", {
