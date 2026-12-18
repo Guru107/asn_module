@@ -66,6 +66,47 @@ context("ASN New portal smoke", () => {
 		cy.get("#single-manual-rows .single-row", { timeout: 20000 }).should("have.length", 0);
 	});
 
+	[
+		[1366, 768],
+		[1280, 720],
+	].forEach(([width, height]) => {
+		it(`keeps the row remove button visible at ${width}x${height}`, () => {
+			cy.viewport(width, height);
+			cy.visit("/asn_new", { failOnStatusCode: false });
+			const tryPo = (index) => {
+				cy.get("#single-po-input", { timeout: 20000 })
+					.clear()
+					.type(purchaseOrders[index].name);
+				cy.get("#add-po-btn").click();
+				cy.get("#single-item-picker", { timeout: 20000 }).should("be.visible");
+				cy.get("#single-item-picker-list").then(($list) => {
+					if (
+						$list.find("input[type='checkbox']").length === 0 &&
+						purchaseOrders[index + 1]
+					) {
+						tryPo(index + 1);
+					}
+				});
+			};
+			tryPo(0);
+			cy.get("#single-item-picker-list input[type='checkbox']", { timeout: 20000 })
+				.first()
+				.check({ force: true });
+			cy.get("#single-manual-rows .single-row .remove-row", { timeout: 20000 })
+				.first()
+				.should("be.visible")
+				.then(($btn) => {
+					const btn = $btn[0].getBoundingClientRect();
+					const box = $btn.closest(".asn-new-manual-rows")[0].getBoundingClientRect();
+					expect(btn.right, "button right edge within table").to.be.at.most(box.right);
+					expect(btn.left, "button left edge within table").to.be.at.least(box.left);
+					expect(btn.right, "button within viewport").to.be.at.most(width);
+				});
+			cy.get("#single-manual-rows .single-row .remove-row").first().click();
+			cy.get("#single-manual-rows .single-row").should("have.length", 0);
+		});
+	});
+
 	it("renders bulk-mode form without errors", () => {
 		cy.visit("/asn_new", { failOnStatusCode: false });
 		cy.get(".asn-new-page", { timeout: 20000 }).should("exist");
