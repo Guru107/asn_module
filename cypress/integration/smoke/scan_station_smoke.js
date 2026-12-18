@@ -62,4 +62,60 @@ context("ASN scan station", () => {
 		cy.get('a[href*="/purchase-receipt/"]').should("be.visible");
 		cy.get(".scan-error").should("not.be.visible");
 	});
+
+	it("two simultaneous scans of one fresh code both succeed and make one draft receipt", () => {
+		cy.seed_context("asn_module.utils.cypress_helpers.seed_scan_race_context").then(
+			({ asns }) => {
+				cy.visit(route("scan-station"));
+				cy.get(".scan-input", { timeout: 20000 }).should("be.visible");
+				// Same POST the station sends. Each ASN is raced separately to raise the chance of a collision.
+				cy.window().then(async (win) => {
+					const post = (code) =>
+						win
+							.fetch("/api/method/asn_module.qr_engine.dispatch.dispatch", {
+								method: "POST",
+								headers: {
+									"Content-Type": "application/x-www-form-urlencoded",
+									"X-Frappe-CSRF-Token": win.frappe.csrf_token,
+									Accept: "application/json",
+								},
+								body: new win.URLSearchParams({ code, device_info: "Desktop" }),
+							})
+							.then(async (response) => ({
+								ok: response.ok,
+								body: await response.json(),
+							}));
+					// dispatch answers a lost lock race (deadlock, or MariaDB snapshot isolation on
+					// Frappe 16) with "Scan it again": nothing saved, the rescan finds the winner's
+					// draft. That is the station's documented recovery, so scan once more.
+					let rescans = 0;
+					const scan = async (code) => {
+						let result = await post(code);
+						if (JSON.stringify(result.body).includes("Scan it again")) {
+							rescans += 1;
+							result = await post(code);
+						}
+						return result;
+					};
+					for (const { scan_code } of asns) {
+						const results = await Promise.all([scan(scan_code), scan(scan_code)]);
+						results.forEach(({ ok, body }) => {
+							expect(ok, JSON.stringify(body)).to.eq(true);
+							expect(body.message.success, JSON.stringify(body)).to.eq(true);
+							expect(body.message.name).to.be.a("string").and.not.empty;
+						});
+					}
+					cy.log(`rescans after a lost lock race: ${rescans}`);
+				});
+				asns.forEach(({ asn_name }) => {
+					cy.call("frappe.client.get_count", {
+						doctype: "Purchase Receipt",
+						filters: { asn: asn_name, docstatus: 0 },
+					})
+						.its("message")
+						.should("eq", 1);
+				});
+			}
+		);
+	});
 });

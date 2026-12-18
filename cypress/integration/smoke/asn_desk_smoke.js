@@ -64,6 +64,65 @@ context("ASN desk", () => {
 		);
 	});
 
+	it("lists a purchase order's items in idx order, not creation order", () => {
+		cy.seed_context("asn_module.utils.cypress_helpers.seed_po_idx_order_context").then(
+			(ctx) => {
+				cy.visit(route("asn/new"));
+				cy.window().its("cur_frm.doctype", { timeout: 20000 }).should("eq", "ASN");
+				cy.window().then((win) => {
+					const frm = win.cur_frm;
+					const row = frm.doc.items?.[0] || frm.add_child("items");
+					win.frappe.model.set_value(
+						row.doctype,
+						row.name,
+						"purchase_order",
+						ctx.purchase_order
+					);
+				});
+				cy.window().should((win) => {
+					expect(win.cur_frm.doc.items.map((row) => row.item_code)).to.deep.equal(
+						ctx.item_codes
+					);
+				});
+			}
+		);
+	});
+
+	it("cancelling a Job ASN deletes its draft Subcontracting Receipt without an error", () => {
+		cy.seed_context(
+			"asn_module.utils.cypress_helpers.seed_job_asn_draft_receipt_context"
+		).then((ctx) => {
+			expect(ctx.receipt_doctype).to.eq("Subcontracting Receipt");
+			cy.call("frappe.client.get_count", {
+				doctype: "Subcontracting Receipt",
+				filters: { name: ctx.receipt },
+			})
+				.its("message")
+				.should("eq", 1);
+
+			cy.visit(route(`asn/${ctx.asn_name}`));
+			cy.window().its("cur_frm.doc.name", { timeout: 20000 }).should("eq", ctx.asn_name);
+			cy.get(".page-actions")
+				.contains(/^\s*Cancel\s*$/)
+				.click({ force: true });
+			cy.contains(".modal.show", "Cancel", { timeout: 10000 });
+			cy.window().its("cur_dialog").should("exist");
+			cy.get(".modal.show .btn-modal-primary, .modal.show .btn-primary").click();
+
+			cy.get(".page-head .indicator-pill, .page-head .es-badge", { timeout: 20000 }).should(
+				"contain",
+				"Cancelled"
+			);
+			cy.get(".msgprint-dialog, .modal.show").should("not.exist");
+			cy.call("frappe.client.get_count", {
+				doctype: "Subcontracting Receipt",
+				filters: { name: ctx.receipt },
+			})
+				.its("message")
+				.should("eq", 0);
+		});
+	});
+
 	context("changing the supplier", () => {
 		let ctx;
 		const open_asn = (name, supplier) => {

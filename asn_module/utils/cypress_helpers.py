@@ -103,35 +103,125 @@ def seed_minimal_asn():
 	return {"asn_name": asn.name, "asn_status": asn.status, "supplier": asn.supplier}
 
 
-@frappe.whitelist(methods=["POST"])
-def seed_scan_station_context():
-	_assert_e2e_seeders_enabled()
-
+def _submitted_scannable_asn(prefix: str) -> tuple[str, str]:
+	"""A submitted ASN and its unused scan code, as ``(asn_name, scan_code)``."""
 	from asn_module.asn_module.doctype.asn.test_asn import (
 		create_purchase_order,
 		make_test_asn,
 	)
 	from asn_module.qr_engine.scan_codes import get_or_create_scan_code
-	from asn_module.utils.test_setup import ensure_receipt_type_field
 
-	# The scan station spec asserts the receipt type, which lives in a site-only field.
-	ensure_receipt_type_field()
-	po = create_purchase_order(qty=10)
 	asn = make_test_asn(
-		purchase_order=po,
-		supplier_invoice_no="SCAN-" + frappe.generate_hash(length=8),
+		purchase_order=create_purchase_order(qty=10),
+		supplier_invoice_no=f"{prefix}-{frappe.generate_hash(length=8)}",
 		qty=10,
 	)
 	asn.insert(ignore_permissions=True)
 	asn.submit()
-
 	scan_code_name = get_or_create_scan_code("create_purchase_receipt", "ASN", asn.name)
+	return asn.name, scan_code_name
+
+
+@frappe.whitelist(methods=["POST"])
+def seed_scan_station_context():
+	_assert_e2e_seeders_enabled()
+
+	from asn_module.utils.test_setup import ensure_receipt_type_field
+
+	# The scan station spec asserts the receipt type, which lives in a site-only field.
+	ensure_receipt_type_field()
+	asn_name, scan_code_name = _submitted_scannable_asn("SCAN")
 	scan_code_value = frappe.db.get_value("Scan Code", scan_code_name, "scan_code")
 
 	return {
-		"asn_name": asn.name,
+		"asn_name": asn_name,
 		"scan_code": scan_code_value,
 		"scan_code_name": scan_code_name,
+	}
+
+
+RACE_ASN_COUNT = 5
+
+
+@frappe.whitelist(methods=["POST"])
+def seed_scan_race_context():
+	"""Fresh, unscanned ASNs so a spec can fire two scans of one code at the same moment."""
+	_assert_e2e_seeders_enabled()
+
+	from asn_module.utils.test_setup import ensure_receipt_type_field
+
+	ensure_receipt_type_field()
+	asns = []
+	for _i in range(RACE_ASN_COUNT):
+		asn_name, scan_code_name = _submitted_scannable_asn("RACE")
+		asns.append(
+			{
+				"asn_name": asn_name,
+				"scan_code": frappe.db.get_value("Scan Code", scan_code_name, "scan_code"),
+			}
+		)
+	return {"asns": asns}
+
+
+@frappe.whitelist(methods=["POST"])
+def seed_job_asn_draft_receipt_context():
+	"""A submitted Job ASN for a Subcontracting Order, scanned so a draft receipt exists."""
+	_assert_e2e_seeders_enabled()
+
+	from asn_module.handlers.tests.test_subcontracting import (
+		TestSubcontractingHandlers,
+		patch_subcontracting_incoming_rate,
+	)
+	from asn_module.qr_engine.dispatch import dispatch
+	from asn_module.qr_engine.scan_codes import get_or_create_scan_code
+	from asn_module.templates.pages.asn_new_services import create_job_asn_for_supplier
+	from asn_module.tests.integration.fixtures import with_gate_pass_mode
+
+	order = TestSubcontractingHandlers()._make_integration_subcontracting_order()
+	finished_good = order.items[0]
+	shipped_qty = flt(finished_good.qty)
+	asn = create_job_asn_for_supplier(
+		supplier=order.supplier,
+		subcontracting_order=order.name,
+		header={
+			"supplier_invoice_no": f"JOBCXL-{frappe.generate_hash(length=8)}",
+			"supplier_invoice_date": frappe.utils.today(),
+			"vehicle_number": "MH12AB1234",
+			"supplier_invoice_amount": shipped_qty * flt(finished_good.rate),
+		},
+		lines=[{"subcontracting_order_item": finished_good.name, "qty": shipped_qty}],
+	)
+	asn.submit()
+	code = get_or_create_scan_code("create_purchase_receipt", "ASN", asn.name)
+	# The real scan path, as Administrator (a System User), the way the Scan Station runs it.
+	with with_gate_pass_mode(False), patch_subcontracting_incoming_rate(5):
+		result = dispatch(code=code, device_info="e2e-job-asn")
+	return {"asn_name": asn.name, "receipt": result["name"], "receipt_doctype": result["doctype"]}
+
+
+@frappe.whitelist(methods=["POST"])
+def seed_po_idx_order_context():
+	"""A portal supplier's three-line PO whose rows were created in a different order than their idx."""
+	_assert_e2e_seeders_enabled()
+
+	from frappe.utils import add_to_date, now_datetime
+
+	from asn_module.asn_module.doctype.asn.test_asn import create_purchase_order
+
+	supplier, portal_user, portal_password = _portal_e2e_supplier()
+	po = create_purchase_order(qty=5, supplier=supplier.name, item_count=3, unique_items=True)
+	# idx 1, 2, 3 created 2nd, 3rd, 1st: neither creation order nor its reverse is the idx order.
+	base = now_datetime()
+	for row, minutes in zip(po.items, (-2, -1, -3), strict=True):
+		stamp = add_to_date(base, minutes=minutes)
+		frappe.db.set_value(
+			"Purchase Order Item", row.name, {"creation": stamp, "modified": stamp}, update_modified=False
+		)
+	return {
+		"purchase_order": po.name,
+		"item_codes": [row.item_code for row in sorted(po.items, key=lambda r: r.idx)],
+		"portal_user": portal_user,
+		"portal_password": portal_password,
 	}
 
 
