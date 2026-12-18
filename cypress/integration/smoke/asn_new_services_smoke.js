@@ -71,7 +71,9 @@ context("ASN New Services smoke", () => {
 		cy.seed_context("frappe.client.get_count", {
 			doctype: "ASN",
 			filters: [["supplier_invoice_no", "like", "NONNUM-%"]],
-		}).should("eq", 0);
+		})
+			.its("message")
+			.should("eq", 0);
 	});
 });
 
