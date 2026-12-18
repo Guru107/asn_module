@@ -2,7 +2,7 @@ import json
 from contextlib import contextmanager
 from html import unescape
 from types import SimpleNamespace
-from unittest.mock import patch
+from unittest.mock import call, patch
 
 import frappe
 from frappe.utils import add_days, flt, nowdate, today
@@ -593,13 +593,13 @@ class TestASN(IntegrationTestCase):
 
 		mock_delete.assert_not_called()
 
-	def test_delete_linked_draft_purchase_receipts_noops_without_asn_column(self):
+	def test_delete_linked_draft_receipts_noops_without_asn_column(self):
 		asn = make_test_asn()
 		with (
 			patch("asn_module.asn_module.doctype.asn.asn.frappe.db.has_column", return_value=False),
 			patch("asn_module.asn_module.doctype.asn.asn.frappe.get_all") as get_all,
 		):
-			asn._delete_linked_draft_purchase_receipts()
+			asn._delete_linked_draft_receipts()
 
 		get_all.assert_not_called()
 
@@ -742,7 +742,7 @@ class TestASN(IntegrationTestCase):
 			with self.assertRaises(frappe.LinkExistsError):
 				asn.on_trash()
 
-	def test_before_cancel_deletes_linked_draft_purchase_receipts(self):
+	def test_before_cancel_deletes_linked_draft_receipts(self):
 		asn = make_test_asn()
 		asn.insert(ignore_permissions=True)
 
@@ -761,7 +761,9 @@ class TestASN(IntegrationTestCase):
 		):
 			asn.cancel()
 
-		mock_delete.assert_called_once_with("Purchase Receipt", "PR-DRAFT-1")
+		mock_delete.assert_has_calls(
+			[call("Purchase Receipt", "PR-DRAFT-1"), call("Subcontracting Receipt", "PR-DRAFT-1")]
+		)
 
 	def _set_received_qty_in_db(self, asn, *received):
 		# Handlers write received_qty in SQL; update_receipt_status must read it from there.
