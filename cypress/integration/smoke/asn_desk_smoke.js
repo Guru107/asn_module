@@ -66,10 +66,14 @@ context("ASN desk", () => {
 
 	context("changing the supplier", () => {
 		let ctx;
-		const open_asn = (name) => {
+		const open_asn = (name, supplier) => {
 			cy.visit(route(`asn/${name}`));
 			cy.window().its("cur_frm.doc.name", { timeout: 20000 }).should("eq", name);
+			wait_for_refresh(supplier);
 		};
+		// The remembered supplier is set in refresh, which runs after cur_frm.doc is loaded.
+		const wait_for_refresh = (supplier) =>
+			cy.window().its("cur_frm.__last_supplier").should("eq", supplier);
 		const change_supplier = (supplier) =>
 			cy.window().then((win) => win.cur_frm.set_value("supplier", supplier));
 		const prompt_is_open = () =>
@@ -86,30 +90,33 @@ context("ASN desk", () => {
 		});
 
 		it("asks once and restores the old supplier on No", () => {
-			open_asn(ctx.asn_name);
+			open_asn(ctx.asn_name, ctx.supplier);
 			change_supplier(ctx.other_supplier);
 			prompt_is_open();
 			cy.get(".modal.show").should("have.length", 1);
-			cy.contains(".modal.show .btn", "No").click();
+			cy.get(".modal.show .btn-modal-secondary").click();
 			cy.window().its("cur_frm.doc.supplier").should("eq", ctx.supplier);
 			cy.get(".modal.show").should("not.exist");
 			cy.window().its("cur_frm.doc.items.length").should("be.gt", 0);
 		});
 
 		it("restores the opened ASN's own supplier after navigating between ASNs", () => {
-			open_asn(ctx.asn_name);
+			open_asn(ctx.asn_name, ctx.supplier);
 			cy.window().then((win) => win.frappe.set_route("Form", "ASN", ctx.other_asn_name));
 			cy.window().its("cur_frm.doc.name").should("eq", ctx.other_asn_name);
+			wait_for_refresh(ctx.other_supplier);
 			change_supplier(ctx.supplier);
-			prompt_is_open().contains(".btn", "No").click();
+			prompt_is_open();
+			cy.get(".modal.show .btn-modal-secondary").click();
 			cy.window().its("cur_frm.doc.supplier").should("eq", ctx.other_supplier);
 			cy.get(".modal.show").should("not.exist");
 		});
 
 		it("clears the items and keeps the new supplier on Yes", () => {
-			open_asn(ctx.asn_name);
+			open_asn(ctx.asn_name, ctx.supplier);
 			change_supplier(ctx.other_supplier);
-			prompt_is_open().contains(".btn", "Yes").click();
+			prompt_is_open();
+			cy.get(".modal.show .btn-primary").click();
 			cy.window().its("cur_frm.doc.items.length").should("eq", 0);
 			cy.window().its("cur_frm.doc.supplier").should("eq", ctx.other_supplier);
 		});
