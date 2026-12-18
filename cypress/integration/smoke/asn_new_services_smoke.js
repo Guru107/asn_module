@@ -67,13 +67,14 @@ context("ASN New Services smoke", () => {
 		cy.get("#bulk-pane .alert.alert-danger", { timeout: 15000 })
 			.should("contain", "Row 2: rate is not a number")
 			.and("contain", "Row 3: supplier_invoice_amount is not a number");
-		cy.request(
-			`/api/resource/ASN?filters=${encodeURIComponent(
-				JSON.stringify([["supplier_invoice_no", "like", "NONNUM-%"]])
-			)}`
-		)
-			.its("body.data")
-			.should("have.length", 0);
+		// The portal user cannot read ASNs over REST; count as Administrator.
+		cy.login();
+		cy.call("frappe.client.get_count", {
+			doctype: "ASN",
+			filters: [["supplier_invoice_no", "like", "NONNUM-%"]],
+		})
+			.its("message")
+			.should("eq", 0);
 	});
 });
 
