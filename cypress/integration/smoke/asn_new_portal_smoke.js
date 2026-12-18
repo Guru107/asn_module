@@ -66,6 +66,84 @@ context("ASN New portal smoke", () => {
 		cy.get("#single-manual-rows .single-row", { timeout: 20000 }).should("have.length", 0);
 	});
 
+	const openPageWithOneRow = (width, height) => {
+		cy.viewport(width, height);
+		cy.visit("/asn_new", { failOnStatusCode: false });
+		const tryPo = (index) => {
+			cy.get("#single-po-input", { timeout: 20000 })
+				.clear()
+				.type(purchaseOrders[index].name);
+			cy.get("#add-po-btn").click();
+			cy.get("#single-item-picker", { timeout: 20000 }).should("be.visible");
+			cy.get("#single-item-picker-list").then(($list) => {
+				if (
+					$list.find("input[type='checkbox']").length === 0 &&
+					purchaseOrders[index + 1]
+				) {
+					tryPo(index + 1);
+				}
+			});
+		};
+		tryPo(0);
+		cy.get("#single-item-picker-list input[type='checkbox']", { timeout: 20000 })
+			.first()
+			.check({ force: true });
+		cy.get("#single-manual-rows .single-row", { timeout: 20000 }).should("have.length", 1);
+	};
+
+	[
+		[1280, 720],
+		[1400, 800],
+		[1920, 1080],
+	].forEach(([width, height]) => {
+		it(`fits every item column without sideways scroll at ${width}x${height}`, () => {
+			openPageWithOneRow(width, height);
+			cy.get("#single-manual-rows .remove-row").first().should("be.visible");
+			cy.get(".asn-new-manual-rows").then(($table) => {
+				const table = $table[0];
+				const box = table.getBoundingClientRect();
+				expect(table.scrollWidth, "no horizontal scroll").to.be.at.most(table.clientWidth);
+
+				const btn = $table.find(".remove-row")[0].getBoundingClientRect();
+				expect(btn.right, "button right edge within table").to.be.at.most(box.right);
+				expect(btn.left, "button left edge within table").to.be.at.least(box.left);
+				expect(btn.right, "button within viewport").to.be.at.most(width);
+
+				const headCells = $table.find(".asn-new-manual-head > span").toArray();
+				const rowCells = $table.find(".single-row").first().children().toArray();
+				expect(headCells.length, "header and row column count").to.eq(rowCells.length);
+				headCells.forEach((cell, i) => {
+					const h = cell.getBoundingClientRect();
+					const r = rowCells[i].getBoundingClientRect();
+					if (i === headCells.length - 1) {
+						// the remove cell is centred in its track, so compare centres
+						const centre = (rect) => (rect.left + rect.right) / 2;
+						expect(
+							Math.abs(centre(h) - centre(r)),
+							`column ${i} centre`
+						).to.be.at.most(2);
+						return;
+					}
+					expect(Math.abs(h.left - r.left), `column ${i} left`).to.be.at.most(2);
+					expect(Math.abs(h.right - r.right), `column ${i} right`).to.be.at.most(2);
+				});
+			});
+			cy.screenshot(`asn-new-${width}`);
+			cy.get("#single-manual-rows .remove-row").first().click();
+			cy.get("#single-manual-rows .single-row").should("have.length", 0);
+		});
+	});
+
+	it("keeps the stacked mobile layout below 768px", () => {
+		openPageWithOneRow(390, 844);
+		cy.get(".asn-new-manual-head").should("not.be.visible");
+		cy.get("#single-manual-rows .single-row .asn-new-cell-label").first().should("be.visible");
+		cy.get("#single-manual-rows .single-row").then(($row) => {
+			expect(getComputedStyle($row[0]).gridTemplateColumns.split(" ").length).to.eq(1);
+		});
+		cy.screenshot("asn-new-390");
+	});
+
 	it("renders bulk-mode form without errors", () => {
 		cy.visit("/asn_new", { failOnStatusCode: false });
 		cy.get(".asn-new-page", { timeout: 20000 }).should("exist");
