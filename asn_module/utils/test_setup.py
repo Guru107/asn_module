@@ -2,9 +2,13 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from importlib import import_module
+from typing import TYPE_CHECKING
 from unittest.mock import patch
 
 import frappe
+
+if TYPE_CHECKING:
+	from frappe.model.document import Document
 
 from asn_module.qr_engine.dispatch import FAILURE_LOG_JOB
 from asn_module.qr_engine.scan_codes import purge_scan_codes_for_source
@@ -324,7 +328,10 @@ def ensure_company_billing_address(company: str) -> str | None:
 
 	from india_compliance.gst_india.constants import STATE_NUMBERS, STATE_PINCODE_MAPPING
 
-	state = next(name for name, number in STATE_NUMBERS.items() if number == gstin[:2])
+	state = next((name for name, number in STATE_NUMBERS.items() if number == gstin[:2]), None)
+	if not state:
+		# A non-state GSTIN (e.g. 96-99): let india_compliance's own message name the gap.
+		return None
 	# A (low, high) prefix range, or a tuple of them for states with several.
 	low = STATE_PINCODE_MAPPING[state][0]
 	pincode_prefix = low[0] if isinstance(low, tuple) else low
@@ -374,7 +381,7 @@ def apply_item_site_requirements(item):
 	return item
 
 
-def apply_bom_site_requirements(bom):
+def apply_bom_site_requirements(bom: Document) -> Document:
 	"""Fill BOM fields this site marks mandatory, and only those.
 
 	Production-clone sites add a mandatory ``custom_operation`` Link to Operation.
