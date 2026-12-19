@@ -200,6 +200,9 @@ def apply_purchase_order_site_requirements(po, *, tax_description: str):
 	if order_type_field and order_type_field.reqd and not po.get("custom_order_type"):
 		po.custom_order_type = "Material"
 
+	if not po.get("billing_address") and (address := ensure_company_billing_address(po.company)):
+		po.billing_address = address
+
 	taxes_field = po.meta.get_field("taxes")
 	# Receipt-side requirement counts too: production POs carry the tax rows that
 	# mapped receipts inherit, so a test PO must have one whenever the site forces
@@ -290,25 +293,100 @@ def reset_test_item_stock_flags(item_code: str) -> None:
 	)
 
 
-def apply_item_site_requirements(item):
-	"""Fill Item fields this site marks mandatory, and only those.
+def valid_hsn_code() -> str | None:
+	"""An 8-digit GST HSN Code: india_compliance accepts that length at any ``min_hsn_digits``.
 
-	Production-clone sites make ``Item.gst_hsn_code`` mandatory (Property
-	Setter) and mark ``item_tax_template`` mandatory on purchase rows, which
-	mapped PO->PR rows only carry when the Item has an Item Tax row. A site
-	without those customisations leaves the document unchanged.
+	The HSN master also holds 2- and 4-digit chapter headings, which its validation rejects.
 	"""
-	hsn_field = item.meta.get_field("gst_hsn_code")
-	if hsn_field and hsn_field.reqd and not item.get("gst_hsn_code"):
-		if hsn_code := frappe.db.get_value("GST HSN Code", {}, "name", order_by="name asc"):
+	from frappe.query_builder.functions import Length
+
+	hsn = frappe.qb.DocType("GST HSN Code")
+	rows = frappe.qb.from_(hsn).select(hsn.name).where(Length(hsn.name) == 8).orderby(hsn.name).limit(1).run()
+	return rows[0][0] if rows else None
+
+
+def ensure_company_billing_address(company: str) -> str | None:
+	"""The company's default Address, created from its GSTIN when it has none.
+
+	india_compliance refuses a purchase document without a Company Billing Address once the
+	company has a GSTIN. Production-clone benches import the company and its GSTIN but no
+	Address records. Returns None on sites without india_compliance or without a GSTIN.
+	"""
+	if not frappe.get_meta("Company").has_field("gstin"):
+		return None
+	from erpnext.setup.doctype.company.company import get_default_company_address
+
+	if address := get_default_company_address(company):
+		return address
+	gstin = frappe.db.get_value("Company", company, "gstin")
+	if not gstin:
+		return None
+
+	from india_compliance.gst_india.constants import STATE_NUMBERS, STATE_PINCODE_MAPPING
+
+	state = next(name for name, number in STATE_NUMBERS.items() if number == gstin[:2])
+	# A (low, high) prefix range, or a tuple of them for states with several.
+	low = STATE_PINCODE_MAPPING[state][0]
+	pincode_prefix = low[0] if isinstance(low, tuple) else low
+	address = frappe.get_doc(
+		{
+			"doctype": "Address",
+			"address_title": company,
+			"address_type": "Billing",
+			"address_line1": "E2E test billing address",
+			"city": state,
+			"state": state,
+			"country": "India",
+			# A pincode inside the state's range: india_compliance checks it.
+			"pincode": f"{pincode_prefix}001",
+			"gstin": gstin,
+			"is_your_company_address": 1,
+			"is_primary_address": 1,
+			"links": [{"link_doctype": "Company", "link_name": company}],
+		}
+	)
+	return address.insert(ignore_permissions=True).name
+
+
+def apply_item_site_requirements(item):
+	"""Fill Item fields this site requires, and only those.
+
+	With india_compliance installed, ``Item.gst_hsn_code`` is validated (and
+	production-clone sites also make it mandatory by Property Setter), and
+	``item_tax_template`` is mandatory on purchase rows, which mapped PO->PR rows
+	only carry when the Item has an Item Tax row. A site without those
+	customisations leaves the document unchanged.
+	"""
+	if item.meta.has_field("gst_hsn_code") and not item.get("gst_hsn_code"):
+		if hsn_code := valid_hsn_code():
 			item.gst_hsn_code = hsn_code
 
 	pr_item_template = frappe.get_meta("Purchase Receipt Item").get_field("item_tax_template")
-	if pr_item_template and pr_item_template.reqd and not item.get("taxes"):
-		template = frappe.db.get_value("Item Tax Template", {"company": resolve_test_company()}, "name")
+	gst_site = frappe.get_meta("Item Tax Template").has_field("gst_treatment")
+	if ((pr_item_template and pr_item_template.reqd) or gst_site) and not item.get("taxes"):
+		filters = {"company": resolve_test_company(), "disabled": 0}
+		if gst_site:
+			# A taxable item would make india_compliance demand GST rows on every test PO.
+			filters["gst_treatment"] = "Nil-Rated"
+		template = frappe.db.get_value("Item Tax Template", filters, "name", order_by="name asc")
 		if template:
 			item.append("taxes", {"item_tax_template": template})
 	return item
+
+
+def apply_bom_site_requirements(bom):
+	"""Fill BOM fields this site marks mandatory, and only those.
+
+	Production-clone sites add a mandatory ``custom_operation`` Link to Operation.
+	"""
+	operation_field = bom.meta.get_field("custom_operation")
+	if operation_field and operation_field.reqd and not bom.get("custom_operation"):
+		bom.custom_operation = frappe.db.get_value("Operation", {}, "name", order_by="name asc") or (
+			frappe.get_doc({"doctype": "Operation", "__newname": "_Test ASN Operation"})
+			.insert(ignore_permissions=True)
+			.name
+		)
+	return bom
 
 
 def apply_receipt_site_requirements(receipt):
