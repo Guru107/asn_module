@@ -15,6 +15,7 @@ from asn_module.tests.integration.fixtures import (
 	ensure_integration_user,
 	integration_user_context,
 	pin_gate_pass_mode_for_tests,
+	run_failure_logs_inline_for_tests,
 )
 from asn_module.utils.test_setup import before_tests, resolve_test_company
 
@@ -28,6 +29,8 @@ class TestEndToEndFlow(IntegrationTestCase):
 		super().setUpClass()
 		ensure_integration_user()
 		pin_gate_pass_mode_for_tests(cls)
+		# The Closed-ASN rescan fails a dispatch; its Failure Scan Log must not reach a real worker.
+		run_failure_logs_inline_for_tests(cls)
 
 	def test_full_asn_to_purchase_invoice_flow_via_dispatch(self):
 		out = run_asn_pr_pi_via_dispatch(
