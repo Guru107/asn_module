@@ -52,6 +52,7 @@ from asn_module.tests.compat import IntegrationTestCase
 from asn_module.tests.integration.fixtures import (
 	ensure_integration_user,
 	integration_user_context,
+	run_failure_logs_inline_for_tests,
 	with_gate_pass_mode,
 )
 from asn_module.utils.test_setup import before_tests
@@ -618,6 +619,8 @@ class TestJobAsnReceiptTracking(IntegrationTestCase):
 		super().setUpClass()
 		before_tests()
 		ensure_integration_user()
+		# The rescan test fails a dispatch; its Failure Scan Log must not reach a real worker.
+		run_failure_logs_inline_for_tests(cls)
 
 	def _scanned_receipt(self, shipped_qty: float):
 		"""A submitted Job ASN shipping ``shipped_qty`` and the draft receipt its scan opens."""

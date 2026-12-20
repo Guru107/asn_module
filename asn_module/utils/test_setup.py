@@ -61,7 +61,7 @@ def _get_erpnext_before_tests() -> Callable[[], None] | None:
 
 
 def _bootstrap_erpnext_defaults_without_hook() -> None:
-	if not frappe.db.exists("Company", None):
+	if not frappe.db.exists("Company", {}):
 		from frappe.desk.page.setup_wizard.setup_wizard import setup_complete
 		from frappe.utils import now_datetime
 
@@ -129,7 +129,9 @@ def before_tests() -> None:
 
 
 def _ensure_test_baseline() -> None:
-	if not frappe.db.exists("Company", None) or not frappe.db.exists("Cost Center", None):
+	# exists(dt, None) is always None; {} asks for any row. A false miss here reruns the
+	# bootstrap, whose commit persists whatever the calling test has created so far.
+	if not frappe.db.exists("Company", {}) or not frappe.db.exists("Cost Center", {}):
 		if erpnext_before_tests := _get_erpnext_before_tests():
 			erpnext_before_tests()
 		else:
