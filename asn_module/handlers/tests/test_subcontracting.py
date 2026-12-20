@@ -68,7 +68,9 @@ class TestSubcontractingHandlers(IntegrationTestCase):
 		return warehouse.name
 
 	def _ensure_bom(self, fg_item: str, rm_item: str, company: str, uom: str) -> str:
-		existing = frappe.db.get_value("BOM", {"item": fg_item, "is_active": 1, "is_default": 1}, "name")
+		existing = frappe.db.get_value(
+			"BOM", {"item": fg_item, "is_active": 1, "is_default": 1, "docstatus": 1}, "name"
+		)
 		if existing:
 			return existing
 
