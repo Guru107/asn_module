@@ -267,10 +267,10 @@ How scanning behaves:
 | 5-13 | As `stores.user@test`, scan the Purchase Receipt's code | Dialog "Not permitted": "You do not have enough permissions to access this resource. Please contact your manager to get access." Scan Log Failure row: "You do not have permission to perform this action. Required roles: Accounts User, Accounts Manager" | |
 | 5-14 | As `accounts.user@test`, scan the Purchase Receipt's code | "Purchase Invoice <PI> created from Purchase Receipt <PR>". Draft invoice with ASN = ASN-M1 and Supplier Invoice No/Date from the ASN | |
 | 5-15 | Scan the receipt code again | "Existing Purchase Invoice <PI> opened" | |
-| 5-15a | Delete the 5-14 draft. On the receipt use **Create > Purchase Invoice** and save | Same result as the scan: ASN = ASN-M1 and Supplier Invoice No/Date from the ASN. Delete this draft and scan the receipt's code again before 5-16 | |
+| 5-15a | As Administrator (Accounts User cannot delete invoices), delete the 5-14 draft. As `accounts.user@test`, on the receipt use **Create > Purchase Invoice** and save | Same result as the scan: ASN = ASN-M1 and Supplier Invoice No/Date from the ASN. Delete this draft as Administrator and scan the receipt's code again before 5-16 | |
 | 5-16 | Submit the Purchase Invoice. Scan the receipt code again | Submitted. The scan says "Existing Purchase Invoice <PI> opened" | |
 | 5-17 | Open the receipt | No **Create > Purchase Invoice**: it is fully billed | |
-| 5-17a | As `accounts.user@test`, cancel the 5-16 invoice. Click **Amend** on it twice so two drafts exist (PI-1-1, PI-1-2), both with ASN = ASN-M1. Submit PI-1-1, then PI-1-2. Afterwards cancel and delete PI-1-2's draft if it remains | PI-1-2 refused: "ASN ASN-M1 is already fully invoiced on Purchase Invoice PI-1-1. Cancel PI-1-1 to invoice it again." | |
+| 5-17a | As `accounts.user@test`, cancel the 5-16 invoice and click **Amend** on it (PI-1-1). Frappe allows one amendment per document, so make the second draft from the receipt: **Create > Purchase Invoice**, save (PI-2). Both have ASN = ASN-M1. Submit PI-1-1, then PI-2. Afterwards delete PI-2's draft as Administrator | PI-2 refused: "ASN ASN-M1 is already fully invoiced on Purchase Invoice PI-1-1. Cancel PI-1-1 to invoice it again." | |
 | 5-17b | Scan the receipt code once more | "This scan code has already been used and cannot be scanned again." (the invoice it made was cancelled; known limit) | |
 | 5-17c | Make a **Purchase Return** for 5 ITEM-A against the 5-9 receipt and submit | ASN-M1 stays **Received**, Received Qty unchanged | |
 
