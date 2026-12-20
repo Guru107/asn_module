@@ -3,7 +3,7 @@ from frappe import _
 from frappe.utils import flt
 
 from asn_module.stock_cap.fetch import EXCLUDED_ASN_STATUSES
-from asn_module.utils.test_setup import ensure_leaf_supplier_group
+from asn_module.utils.test_setup import apply_item_site_requirements, ensure_leaf_supplier_group
 
 
 def _assert_e2e_seeders_enabled() -> None:
@@ -373,16 +373,21 @@ def seed_asn_supplier_change_context():
 	asn = make_test_asn(purchase_order=create_purchase_order(qty=10), qty=10)
 	asn.insert(ignore_permissions=True)
 
-	other = "Supplier Change E2E"
-	if not frappe.db.exists("Supplier", other):
-		frappe.get_doc(
-			{
-				"doctype": "Supplier",
-				"supplier_name": other,
-				"supplier_type": "Company",
-				"supplier_group": ensure_leaf_supplier_group(),
-			}
-		).insert(ignore_permissions=True)
+	# Looked up by supplier_name: sites that name Suppliers by naming series give it another name.
+	other = frappe.db.get_value("Supplier", {"supplier_name": "Supplier Change E2E"}, "name")
+	if not other:
+		other = (
+			frappe.get_doc(
+				{
+					"doctype": "Supplier",
+					"supplier_name": "Supplier Change E2E",
+					"supplier_type": "Company",
+					"supplier_group": ensure_leaf_supplier_group(),
+				}
+			)
+			.insert(ignore_permissions=True)
+			.name
+		)
 	# A second draft under the other supplier, to prove No restores the open ASN's own supplier.
 	other_asn = make_test_asn(purchase_order=create_purchase_order(supplier=other, qty=10), qty=10)
 	other_asn.insert(ignore_permissions=True)
@@ -561,20 +566,10 @@ def seed_stock_cap_context():
 			"stock_uom": frappe.db.get_value("UOM", {}, "name") or "Nos",
 			"inspection_required_before_purchase": 0,
 		}
-		# On benches with india_compliance installed, a fresh Item with no HSN/SAC code
-		# fails Item.validate whenever GST Settings.validate_hsn_code is on (the default
-		# is_sales_item=1 routes every new Item through that check). This seeder is a live
-		# whitelisted RPC endpoint with no enclosing test transaction, so it must not reach
-		# for disable_hsn_validation() -- that helper mutates GST Settings site-wide with no
-		# rollback outside a FrappeTestCase's setUpClass (see its docstring in
-		# asn_module/utils/test_setup.py). Instead, satisfy the validation on its own merits
-		# by pointing at an existing GST HSN Code record, when that field/doctype exists.
-		# Fail open: skip silently on a bench without india_compliance (the real CI bench).
-		if frappe.db.has_column("Item", "gst_hsn_code"):
-			existing_hsn_code = frappe.db.get_value("GST HSN Code", {}, "name")
-			if existing_hsn_code:
-				item_doc["gst_hsn_code"] = existing_hsn_code
-		frappe.get_doc(item_doc).insert(ignore_permissions=True)
+		# A live RPC endpoint has no test transaction, so it must not reach for
+		# disable_hsn_validation() (a site-wide GST Settings change); satisfy india_compliance
+		# with a valid HSN code and tax template instead. A site without it is unchanged.
+		apply_item_site_requirements(frappe.get_doc(item_doc)).insert(ignore_permissions=True)
 
 	# The e2e spec's first test submits an ASN against this item and deliberately never
 	# receives it (to prove a within-cap submission succeeds pre-receipt). Left
@@ -671,11 +666,7 @@ def _ensure_cypress_item(item_code: str, stock_uom: str | None = None) -> None:
 		"stock_uom": stock_uom or frappe.db.get_value("UOM", {}, "name") or "Nos",
 		"inspection_required_before_purchase": 0,
 	}
-	if frappe.db.has_column("Item", "gst_hsn_code"):
-		existing_hsn_code = frappe.db.get_value("GST HSN Code", {}, "name")
-		if existing_hsn_code:
-			item_doc["gst_hsn_code"] = existing_hsn_code
-	frappe.get_doc(item_doc).insert(ignore_permissions=True)
+	apply_item_site_requirements(frappe.get_doc(item_doc)).insert(ignore_permissions=True)
 
 
 def _ensure_cypress_warehouse(warehouse_name: str) -> str:

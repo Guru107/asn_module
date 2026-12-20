@@ -6,7 +6,11 @@ from frappe.utils import nowdate
 from asn_module.asn_module.doctype.asn.test_asn import create_purchase_order
 from asn_module.handlers.subcontracting import on_subcontracting_receipt_submit
 from asn_module.tests.compat import IntegrationTestCase
-from asn_module.utils.test_setup import apply_item_site_requirements, resolve_test_company
+from asn_module.utils.test_setup import (
+	apply_bom_site_requirements,
+	apply_item_site_requirements,
+	resolve_test_company,
+)
 
 
 def patch_subcontracting_incoming_rate(return_value):
@@ -85,6 +89,7 @@ class TestSubcontractingHandlers(IntegrationTestCase):
 				],
 			}
 		)
+		apply_bom_site_requirements(bom)
 		bom.insert(ignore_permissions=True)
 		bom.submit()
 		return bom.name
