@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-12-21
+
 ### Added
 
 - Print format **Subcontracting Receipt Scan Code**.
@@ -30,6 +32,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - On ERPNext v15, a Subcontracting Receipt made from a Job ASN or Job Gate Pass holds only the ASN's order lines, not every open line of the order.
 - Scanning a Job Gate Pass again opens its draft Subcontracting Receipt without setting the quantities back to the Gate Pass's. A shortage saved on the draft is kept.
 - A Purchase Invoice made with the Create button links to its receipt's ASN and takes the supplier invoice number and date, as a scanned one does. An invoice that bills receipts of two ASNs is refused.
+- A Subcontracting Receipt made from a Job Gate Pass takes the Gate Pass reference, invoice number and date, and challan number and date from the Gate Pass.
+- On the desk, picking a Subcontracting Order on an ASN fills its open lines, so desk users can raise a Job ASN. The picker lists only the supplier's open Subcontracting Orders.
+- On Frappe v15, a failed scan is logged in the Scan Log again. The background job that records it crashed.
+- A Job ASN's remaining qty counts what other open ASNs declare, so two Job ASNs can no longer each declare the full remaining qty.
+- Cancelling a Job ASN deletes its draft Subcontracting Receipts, as it already did for draft Purchase Receipts.
+- Purchase Order lines are listed in their order on the Purchase Order when making an ASN on the desk and on the supplier portal.
+- ASN bulk upload refuses a row whose rate, qty or invoice amount is not a number, whose invoice date cannot be read, whose vehicle number is blank or whose invoice number is too long. These rows were read as 0 or failed later in the background job.
+- An ASN refuses a fractional qty on a whole-number UOM when it is saved, not when the receipt is made.
+- The ASN list and form badge show the ASN's status (such as Received or Closed), not Submitted.
+- Accounts Users can run the ASN Item Rate Difference report on Frappe v15.
+- A Purchase Receipt made by scanning an ASN directly has Purchase Receipt Type Material, and one made from a Subcontracting Receipt scan has Job.
+- Stock Managers can read Branch, so they can set up Stock Cap.
+- The scan shortcut (Ctrl+Shift+S) works while a form field has focus.
+- Two people scanning the same ASN at once both open the one draft receipt. The second scan showed an error before.
+- On the supplier portal, the remove button of an ASN item row stays visible on laptop screens.
+- Changing the supplier on a desk ASN asks once, and only when rows have items.
 
 ## [1.1.2] - 2026-12-03
 
@@ -97,7 +115,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Scan actions: QR and 16-character plain scan codes dispatch role-gated actions and write a Scan Log. Scanning a used code reopens the document it created.
 - Scan handlers for Purchase Receipt, Quality Inspection, stock transfer, purchase return, and subcontracting dispatch and receipt.
 
-[Unreleased]: https://github.com/Guru107/asn_module/compare/v1.1.2...HEAD
+[Unreleased]: https://github.com/Guru107/asn_module/compare/v1.2.0...HEAD
+[1.2.0]: https://github.com/Guru107/asn_module/compare/v1.1.2...v1.2.0
 [1.1.2]: https://github.com/Guru107/asn_module/compare/v1.1.1...v1.1.2
 [1.1.1]: https://github.com/Guru107/asn_module/compare/v1.1.0...v1.1.1
 [1.1.0]: https://github.com/Guru107/asn_module/compare/v1.0.0...v1.1.0
