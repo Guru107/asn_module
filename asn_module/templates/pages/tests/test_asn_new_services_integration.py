@@ -9,7 +9,6 @@ from asn_module.templates.pages.asn_new_services import (
 	PortalValidationError,
 	fetch_purchase_order_items,
 	validate_invoice_group_consistency,
-	validate_no_duplicate_po_sr_no,
 	validate_qty_within_remaining,
 )
 from asn_module.tests.compat import IntegrationTestCase
@@ -119,42 +118,3 @@ class TestAsnNewServicesIntegration(IntegrationTestCase):
 
 		with self.assertRaises(PortalValidationError):
 			validate_invoice_group_consistency("INV-MISMATCH", [row1, row2])
-
-	def test_validate_no_duplicate_po_sr_no_raises_on_duplicate(self):
-		row1 = ParsedBulkRow(
-			1,
-			"INV-DUP-1",
-			_test_dates()["supplier_invoice_date"],
-			_test_dates()["expected_delivery_date"],
-			"",
-			"",
-			"",
-			"",
-			"",
-			100.0,
-			"PO-DUP",
-			"1",
-			"ITEM-001",
-			10.0,
-			25.0,
-		)
-		row2 = ParsedBulkRow(
-			2,
-			"INV-DUP-2",
-			_test_dates()["supplier_invoice_date"],
-			_test_dates()["expected_delivery_date"],
-			"",
-			"",
-			"",
-			"",
-			"",
-			50.0,
-			"PO-DUP",
-			"1",
-			"ITEM-001",
-			5.0,
-			25.0,
-		)
-
-		with self.assertRaises(PortalValidationError):
-			validate_no_duplicate_po_sr_no([row1, row2], invoice_no="INV-DUP")

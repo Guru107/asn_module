@@ -2,17 +2,21 @@ from __future__ import annotations
 
 import csv
 import io
-from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 import frappe
 from dateutil import parser as date_parser
 from frappe import _
 from frappe.utils import escape_html, flt
 
-from asn_module.asn_module.doctype.asn.asn import remaining_qty_by_purchase_order_item
-from asn_module.stock_cap.api import asn_rows_cap_check, breaches_for_asn_rows
+from asn_module.asn_module.doctype.asn.asn import (
+	over_receipt_allowance_qty,
+	remaining_qty_by_purchase_order_item,
+	remaining_qty_by_subcontracting_order_item,
+)
+from asn_module.stock_cap.api import breaches_for_asn_rows
 from asn_module.stock_cap.messages import format_breaches, may_see_stock_figures
+from asn_module.stock_cap.precision import flt_qty
 from asn_module.templates.pages.asn import (
 	get_open_purchase_orders_for_supplier,
 	get_open_subcontracting_orders_for_supplier,
@@ -20,26 +24,28 @@ from asn_module.templates.pages.asn import (
 
 MAX_BULK_ROWS = 5000
 MAX_BULK_INVOICES = 500
-# Errors shown for one upload; the rest are summed up in one line.
+# Errors, and warnings, shown for one upload; the rest are summed up in one line.
 MAX_BULK_ERRORS = 50
 BULK_ASN_JOB = "asn_module.templates.pages.asn_new_services.create_bulk_asns_job"
-# Seconds: up to MAX_BULK_INVOICES inserts and submits, at most ~6 s each.
+# Seconds: up to MAX_BULK_INVOICES drafts, at most ~6 s each.
 BULK_ASN_JOB_TIMEOUT = MAX_BULK_INVOICES * 6
+# The template's order: what every row needs comes first. An upload may use any order.
 BULK_CSV_HEADERS = [
 	"supplier_invoice_no",
-	"supplier_invoice_date",
-	"expected_delivery_date",
-	"lr_no",
-	"lr_date",
-	"transporter_name",
-	"vehicle_number",
-	"driver_contact",
-	"supplier_invoice_amount",
 	"purchase_order",
-	"sr_no",
+	"subcontracting_order",
 	"item_code",
+	"sr_no",
 	"qty",
 	"rate",
+	"supplier_invoice_date",
+	"supplier_invoice_amount",
+	"expected_delivery_date",
+	"vehicle_number",
+	"transporter_name",
+	"driver_contact",
+	"lr_no",
+	"lr_date",
 ]
 INVOICE_GROUP_FIELDS = (
 	"supplier_invoice_date",
@@ -74,6 +80,8 @@ class ParsedSingleRow:
 
 @dataclass(frozen=True)
 class ParsedBulkRow:
+	"""One CSV row. A blank text cell is "", a blank invoice amount is 0, a blank qty or rate is None."""
+
 	row_number: int
 	supplier_invoice_no: str
 	supplier_invoice_date: str
@@ -87,8 +95,13 @@ class ParsedBulkRow:
 	purchase_order: str
 	sr_no: str
 	item_code: str
-	qty: float
+	qty: float | None
 	rate: float | None
+	subcontracting_order: str = ""
+
+	@property
+	def order(self) -> str:
+		return self.purchase_order or self.subcontracting_order
 
 
 def error_entry(
@@ -118,84 +131,87 @@ def parse_bulk_csv_content(content: bytes) -> list[ParsedBulkRow]:
 		raise PortalValidationError([error_entry(field="items_csv", message=str(exc))]) from exc
 
 	reader = csv.DictReader(io.StringIO(text))
-	if reader.fieldnames != BULK_CSV_HEADERS:
-		raise PortalValidationError(
-			[
-				error_entry(
-					field="items_csv",
-					message=_("CSV headers must match exactly: {0}").format(", ".join(BULK_CSV_HEADERS)),
-				)
-			]
-		)
+	_validate_csv_headers(reader.fieldnames or [])
 
 	rows: list[ParsedBulkRow] = []
 	errors: list[dict] = []
 	for line_no, raw in enumerate(reader, start=2):
 		if line_no - 1 > MAX_BULK_ROWS:
 			_raise_too_many_rows()
-		invoice_no = (raw.get("supplier_invoice_no") or "").strip()
-		missing = []
-		for field in ("supplier_invoice_no", "purchase_order", "sr_no", "item_code", "qty"):
-			if (raw.get(field) or "").strip():
-				continue
-			missing.append(field)
-		if missing:
-			errors.append(
-				error_entry(
-					row_number=line_no,
-					invoice_no=invoice_no or None,
-					field="row",
-					message=_("Row {0}: Missing required fields: {1}.").format(line_no, ", ".join(missing)),
-				)
-			)
-			continue
-
 		try:
-			qty = parse_positive_qty(
-				raw.get("qty") or "", row_number=line_no, field="qty", invoice_no=invoice_no
-			)
-			rate = parse_optional_non_negative_rate(
-				raw.get("rate"), row_number=line_no, field="rate", invoice_no=invoice_no
-			)
-			supplier_invoice_amount = parse_required_supplier_invoice_amount(
-				raw.get("supplier_invoice_amount"),
-				row_number=line_no,
-				invoice_no=invoice_no,
-			)
-			supplier_invoice_date = parse_optional_date(
-				raw.get("supplier_invoice_date"),
-				row_number=line_no,
-				field="supplier_invoice_date",
-				invoice_no=invoice_no,
-			)
-			validate_row_text_fields(raw, row_number=line_no, invoice_no=invoice_no)
+			rows.append(_parse_bulk_row(raw, line_no))
 		except PortalValidationError as exc:
 			errors.extend(exc.errors)
-			continue
-
-		rows.append(
-			ParsedBulkRow(
-				row_number=line_no,
-				supplier_invoice_no=invoice_no,
-				supplier_invoice_date=supplier_invoice_date,
-				expected_delivery_date=(raw.get("expected_delivery_date") or "").strip(),
-				lr_no=(raw.get("lr_no") or "").strip(),
-				lr_date=(raw.get("lr_date") or "").strip(),
-				transporter_name=(raw.get("transporter_name") or "").strip(),
-				vehicle_number=(raw.get("vehicle_number") or "").strip(),
-				driver_contact=(raw.get("driver_contact") or "").strip(),
-				supplier_invoice_amount=supplier_invoice_amount,
-				purchase_order=(raw.get("purchase_order") or "").strip(),
-				sr_no=(raw.get("sr_no") or "").strip(),
-				item_code=(raw.get("item_code") or "").strip(),
-				qty=qty,
-				rate=rate,
-			)
-		)
 
 	if errors:
 		raise PortalValidationError(bounded_errors(errors))
 	return rows
+
+
+def _validate_csv_headers(headers: list[str]) -> None:
+	"""Only the known columns, each once. Their order is free and the optional ones may be left out."""
+	problems = []
+	unknown = [header or _("(blank)") for header in headers if header not in BULK_CSV_HEADERS]
+	if unknown:
+		problems.append(
+			_("Unknown CSV columns: {0}. Use only: {1}").format(
+				", ".join(unknown), ", ".join(BULK_CSV_HEADERS)
+			)
+		)
+	repeated = sorted({header for header in headers if header and headers.count(header) > 1})
+	if repeated:
+		problems.append(_("Repeated CSV columns: {0}").format(", ".join(repeated)))
+	missing = [field for field in ("supplier_invoice_no", "item_code") if field not in headers]
+	if "purchase_order" not in headers and "subcontracting_order" not in headers:
+		missing.append(_("purchase_order or subcontracting_order"))
+	if missing:
+		problems.append(_("Missing CSV columns: {0}").format(", ".join(missing)))
+	if problems:
+		raise PortalValidationError([error_entry(field="items_csv", message=text) for text in problems])
+
+
+def _parse_bulk_row(raw: dict, line_no: int) -> ParsedBulkRow:
+	cells = {field: (raw.get(field) or "").strip() for field in BULK_CSV_HEADERS}
+	invoice_no = cells["supplier_invoice_no"]
+	missing = [field for field in ("supplier_invoice_no", "item_code") if not cells[field]]
+	if not cells["purchase_order"] and not cells["subcontracting_order"]:
+		missing.append(_("purchase_order or subcontracting_order"))
+	if missing:
+		raise _row_error(
+			line_no,
+			"row",
+			invoice_no or None,
+			_("Row {0}: Missing required fields: {1}.").format(line_no, ", ".join(missing)),
+		)
+	if cells["purchase_order"] and cells["subcontracting_order"]:
+		raise _row_error(
+			line_no,
+			"row",
+			invoice_no,
+			_("Row {0}: enter a purchase_order or a subcontracting_order, not both.").format(line_no),
+		)
+	_validate_invoice_no_length(invoice_no, row_number=line_no)
+
+	at = {"row_number": line_no, "invoice_no": invoice_no}
+	values = {
+		"qty": parse_positive_qty(cells["qty"], field="qty", **at) if cells["qty"] else None,
+		"rate": parse_optional_non_negative_rate(cells["rate"], field="rate", **at),
+		"supplier_invoice_amount": parse_optional_non_negative_rate(
+			cells["supplier_invoice_amount"], field="supplier_invoice_amount", **at
+		)
+		or 0.0,
+	}
+	for field in ("supplier_invoice_date", "expected_delivery_date", "lr_date"):
+		values[field] = parse_optional_date(cells[field], field=field, **at)
+	return ParsedBulkRow(row_number=line_no, **{**cells, **values})
+
+
+def bounded_warnings(warnings: list[str]) -> list[str]:
+	"""Keep the first MAX_BULK_ERRORS warnings and say how many more there were."""
+	if len(warnings) <= MAX_BULK_ERRORS:
+		return warnings
+	hidden = len(warnings) - MAX_BULK_ERRORS
+	return [*warnings[:MAX_BULK_ERRORS], _("{0} more warnings are not shown.").format(hidden)]
 
 
 def bounded_errors(errors: list[dict]) -> list[dict]:
@@ -324,7 +340,7 @@ def parse_optional_date(value: str | None, *, row_number: int, field: str, invoi
 		) from None
 
 
-def validate_row_text_fields(raw: dict, *, row_number: int, invoice_no: str) -> None:
+def _validate_invoice_no_length(invoice_no: str, *, row_number: int) -> None:
 	max_length = frappe.get_meta("ASN").get_field("supplier_invoice_no").length or 140  # Data default
 	if len(invoice_no) > max_length:
 		raise _row_error(
@@ -332,13 +348,6 @@ def validate_row_text_fields(raw: dict, *, row_number: int, invoice_no: str) -> 
 			"supplier_invoice_no",
 			invoice_no,
 			_("Row {0}: supplier_invoice_no is longer than {1} characters.").format(row_number, max_length),
-		)
-	if not (raw.get("vehicle_number") or "").strip():
-		raise _row_error(
-			row_number,
-			"vehicle_number",
-			invoice_no,
-			_("Row {0}: vehicle_number is required.").format(row_number),
 		)
 
 
@@ -393,35 +402,6 @@ def parse_optional_non_negative_rate(
 	)
 
 
-def parse_required_supplier_invoice_amount(
-	value: str | None, *, row_number: int, invoice_no: str | None = None
-) -> float:
-	raw = (value or "").strip()
-	if not raw:
-		raise PortalValidationError(
-			[
-				error_entry(
-					row_number=row_number,
-					field="supplier_invoice_amount",
-					invoice_no=invoice_no,
-					message=_("Row {0}: supplier_invoice_amount is required.").format(row_number),
-				)
-			]
-		)
-	amount = parse_non_negative_rate(
-		raw, row_number=row_number, field="supplier_invoice_amount", invoice_no=invoice_no
-	)
-	if amount > 0:
-		return amount
-	# Bulk upload submits, and submit refuses 0: report it here, before any ASN is created.
-	raise _row_error(
-		row_number,
-		"supplier_invoice_amount",
-		invoice_no,
-		_("Row {0}: supplier_invoice_amount must be greater than 0.").format(row_number),
-	)
-
-
 def fetch_purchase_order_items(
 	purchase_orders: list[str],
 	exclude_asn_name: str | None = None,
@@ -448,56 +428,49 @@ def fetch_purchase_order_items(
 	return rows_by_key, remaining_qty_by_name
 
 
-def resolve_po_item(
+def fetch_subcontracting_order_items(
+	subcontracting_orders: list[str],
+) -> tuple[dict[tuple[str, str], list[frappe._dict]], dict[str, float | None]]:
+	"""The same two dicts as ``fetch_purchase_order_items``, for Subcontracting Orders."""
+	if not subcontracting_orders:
+		return {}, {}
+
+	rows = frappe.get_all(
+		"Subcontracting Order Item",
+		filters={"parent": ["in", subcontracting_orders]},
+		fields=["name", "parent", "idx", "item_code", "stock_uom as uom", "rate", "qty", "received_qty"],
+		limit_page_length=0,
+	)
+	rows_by_key = {(row.parent, str(row.idx)): [row] for row in rows}
+	return rows_by_key, remaining_qty_by_subcontracting_order_item(rows)
+
+
+def resolve_order_line(
 	*,
-	purchase_order: str,
+	order: str,
 	sr_no: str,
 	item_code: str,
 	row_number: int,
 	invoice_no: str | None,
 	rows_by_key: dict[tuple[str, str], list[frappe._dict]],
 ) -> frappe._dict:
-	candidates = rows_by_key.get((purchase_order, sr_no), [])
-	if not candidates:
-		raise PortalValidationError(
-			[
-				error_entry(
-					row_number=row_number,
-					field="sr_no",
-					invoice_no=invoice_no,
-					message=_("Row {0}: No PO item found for PO {1} and sr_no {2}.").format(
-						row_number, purchase_order, sr_no
-					),
-				)
-			]
-		)
-	if len(candidates) > 1:
-		raise PortalValidationError(
-			[
-				error_entry(
-					row_number=row_number,
-					field="sr_no",
-					invoice_no=invoice_no,
-					message=_("Row {0}: Ambiguous PO item mapping for PO {1} and sr_no {2}.").format(
-						row_number, purchase_order, sr_no
-					),
-				)
-			]
-		)
+	"""The order line whose row number is ``sr_no``. Its item must be the one the row names."""
+	candidates = rows_by_key.get((order, sr_no), [])
+	if len(candidates) != 1:
+		message = _("Row {0}: {1} has no line with sr_no {2}.")
+		if candidates:
+			message = _("Row {0}: {1} has more than one line with sr_no {2}.")
+		raise _row_error(row_number, "sr_no", invoice_no, message.format(row_number, order, sr_no))
 
 	row = candidates[0]
 	if (row.item_code or "").strip() != item_code.strip():
-		raise PortalValidationError(
-			[
-				error_entry(
-					row_number=row_number,
-					field="item_code",
-					invoice_no=invoice_no,
-					message=_("Row {0}: item_code {1} does not match PO line item_code {2}.").format(
-						row_number, item_code, row.item_code
-					),
-				)
-			]
+		raise _row_error(
+			row_number,
+			"item_code",
+			invoice_no,
+			_("Row {0}: item_code {1} does not match {2}, the item on sr_no {3} of {4}.").format(
+				row_number, item_code, row.item_code, sr_no, order
+			),
 		)
 	return row
 
@@ -513,34 +486,17 @@ def validate_qty_within_remaining(
 	remaining = remaining_qty_by_name.get(purchase_order_item, 0)
 	if remaining is None or qty <= flt(remaining):
 		return
+	# A Stock Cap refusal explains the excess better than the Remaining Qty figure, so it wins.
 	cap_message = _stock_cap_refusal_for_po_item(
 		purchase_order_item=purchase_order_item,
 		qty=qty,
 		row_number=row_number,
 	)
-	raise PortalValidationError(
-		[
-			_over_remaining_error(
-				row_number=row_number,
-				invoice_no=invoice_no,
-				qty=qty,
-				remaining=remaining,
-				cap_message=cap_message,
-			)
-		]
-	)
-
-
-def _over_remaining_error(
-	*, row_number: int, invoice_no: str | None, qty: float, remaining: float, cap_message: str | None
-) -> dict:
-	"""A Stock Cap refusal explains the excess better than the Remaining Qty figure, so it wins."""
-	return error_entry(
-		row_number=row_number,
-		field="qty",
-		invoice_no=invoice_no,
-		message=cap_message
-		or _("Row {0}: qty {1} exceeds remaining PO qty {2}.").format(row_number, qty, remaining),
+	raise _row_error(
+		row_number,
+		"qty",
+		invoice_no,
+		cap_message or _("Row {0}: qty {1} exceeds remaining PO qty {2}.").format(row_number, qty, remaining),
 	)
 
 
@@ -563,7 +519,7 @@ def _stock_cap_refusal_for_po_item(*, purchase_order_item: str, qty: float, row_
 			"qty": flt(qty),
 		}
 	]
-	breaches, _accepted = breaches_for_asn_rows(rows)
+	breaches = breaches_for_asn_rows(rows)
 	if not breaches:
 		return None
 	return format_breaches(breaches, detailed=may_see_stock_figures())
@@ -580,17 +536,6 @@ def consume_remaining_qty(
 	if remaining is None:
 		return
 	remaining_qty_by_name[purchase_order_item] = flt(remaining) - flt(qty)
-
-
-def normalize_group_value(value: str | None) -> str:
-	return (value or "").strip()
-
-
-def normalize_group_field(field: str, value: str | None) -> str:
-	if field == "supplier_invoice_amount":
-		raw = (value or "").strip()
-		return "" if not raw else str(flt(raw))
-	return normalize_group_value(value)
 
 
 def enforce_bulk_limits(rows: list[ParsedBulkRow]):
@@ -622,22 +567,14 @@ def validate_bulk_group_count(invoice_groups: dict[str, list[ParsedBulkRow]]):
 	)
 
 
-def _invoice_group_compare_value(row: ParsedBulkRow, field: str) -> str:
-	if field == "supplier_invoice_amount":
-		return normalize_group_field("supplier_invoice_amount", str(row.supplier_invoice_amount))
-	return normalize_group_field(field, getattr(row, field))
-
-
 def validate_invoice_group_consistency(invoice_no: str, rows: list[ParsedBulkRow]):
-	if not rows:
-		return
-
-	base = {field: _invoice_group_compare_value(rows[0], field) for field in INVOICE_GROUP_FIELDS}
+	"""Rows of one invoice may not name different header values. A blank cell names none."""
+	header = _invoice_header(rows)
 	errors: list[dict] = []
-	for row in rows[1:]:
+	for row in rows:
 		for field in INVOICE_GROUP_FIELDS:
-			current = _invoice_group_compare_value(row, field)
-			if current == base[field]:
+			value = getattr(row, field)
+			if not value or value == header[field]:
 				continue
 			errors.append(
 				error_entry(
@@ -645,7 +582,7 @@ def validate_invoice_group_consistency(invoice_no: str, rows: list[ParsedBulkRow
 					invoice_no=invoice_no,
 					field=field,
 					message=_("Row {0}: {1} mismatch for invoice {2}; expected '{3}', found '{4}'.").format(
-						row.row_number, field, invoice_no, base[field], current
+						row.row_number, field, invoice_no, header[field], value
 					),
 				)
 			)
@@ -654,174 +591,262 @@ def validate_invoice_group_consistency(invoice_no: str, rows: list[ParsedBulkRow
 		raise PortalValidationError(errors)
 
 
-def validate_no_duplicate_po_sr_no(rows: list[ParsedBulkRow], *, invoice_no: str):
-	seen: set[tuple[str, str]] = set()
-	errors: list[dict] = []
-	for row in rows:
-		key = (row.purchase_order, row.sr_no)
-		if key not in seen:
-			seen.add(key)
-			continue
-		errors.append(
-			error_entry(
-				row_number=row.row_number,
-				invoice_no=invoice_no,
-				field="sr_no",
-				message=_("Row {0}: duplicate purchase_order + sr_no in invoice group {1}.").format(
-					row.row_number, invoice_no
-				),
-			)
+def validate_invoice_group_single_order(invoice_no: str, rows: list[ParsedBulkRow]):
+	errors = [
+		error_entry(
+			row_number=row.row_number,
+			invoice_no=invoice_no,
+			field="purchase_order",
+			message=_("Row {0}: invoice {1} must name a single order. Expected {2}, found {3}.").format(
+				row.row_number, invoice_no, rows[0].order, row.order
+			),
 		)
+		for row in rows
+		if row.order != rows[0].order
+	]
 	if errors:
 		raise PortalValidationError(errors)
 
 
-def validate_invoice_group_single_purchase_order(invoice_no: str, rows: list[ParsedBulkRow]):
-	if not rows:
-		return
-
-	expected_po = rows[0].purchase_order
-	errors: list[dict] = []
-	for row in rows[1:]:
-		if row.purchase_order == expected_po:
-			continue
-		errors.append(
-			error_entry(
-				row_number=row.row_number,
-				invoice_no=invoice_no,
-				field="purchase_order",
-				message=_(
-					"Row {0}: invoice group {1} must contain a single Purchase Order. Expected {2}, found {3}."
-				).format(row.row_number, invoice_no, expected_po, row.purchase_order),
-			)
-		)
-
-	if errors:
-		raise PortalValidationError(errors)
-
-
-def _invoice_header(row: ParsedBulkRow) -> dict:
+def _invoice_header(rows: list[ParsedBulkRow]) -> dict:
+	"""The invoice's header: for each field, the first of its rows that fills it."""
 	return {
-		"supplier_invoice_no": row.supplier_invoice_no,
-		"supplier_invoice_date": row.supplier_invoice_date,
-		"expected_delivery_date": row.expected_delivery_date,
-		"lr_no": row.lr_no,
-		"lr_date": row.lr_date,
-		"transporter_name": row.transporter_name,
-		"vehicle_number": row.vehicle_number,
-		"driver_contact": row.driver_contact,
-		"supplier_invoice_amount": row.supplier_invoice_amount,
+		field: next((value for row in rows if (value := getattr(row, field))), getattr(rows[0], field))
+		for field in ("supplier_invoice_no", *INVOICE_GROUP_FIELDS)
 	}
 
 
-def _resolve_bulk_rows(
-	rows: list[ParsedBulkRow],
-	rows_by_key: dict[tuple[str, str], list[frappe._dict]],
-) -> tuple[list[tuple[ParsedBulkRow, frappe._dict]], list[dict]]:
-	"""Match each row to its Purchase Order Item, in file order."""
-	resolved: list[tuple[ParsedBulkRow, frappe._dict]] = []
+def _validate_orders_are_open(supplier: str, rows: list[ParsedBulkRow]) -> None:
 	errors: list[dict] = []
-	for row in sorted(rows, key=lambda item: item.row_number):
+	purchase_orders = sorted({row.purchase_order for row in rows if row.purchase_order})
+	if purchase_orders:
 		try:
-			po_item = resolve_po_item(
-				purchase_order=row.purchase_order,
-				sr_no=row.sr_no,
-				item_code=row.item_code,
-				row_number=row.row_number,
-				invoice_no=row.supplier_invoice_no,
-				rows_by_key=rows_by_key,
+			validate_selected_purchase_orders(
+				supplier=supplier, selected_purchase_orders=purchase_orders, field="purchase_order"
 			)
 		except PortalValidationError as exc:
 			errors.extend(exc.errors)
-			continue
-		resolved.append((row, po_item))
-	return resolved, errors
+			# A subcontracted Purchase Order is shipped on its Subcontracting Order: name that one.
+			for order in get_open_subcontracting_orders_for_supplier(
+				supplier, purchase_orders=purchase_orders
+			):
+				message = _("{0} is subcontracted. Enter {1} in the subcontracting_order column instead.")
+				errors.append(
+					error_entry(
+						field="purchase_order", message=message.format(order.purchase_order, order.name)
+					)
+				)
 
-
-def _cap_check_row(row: ParsedBulkRow, po_item: frappe._dict) -> dict:
-	# idx is the real CSV row_number, so a reported breach cites the row the supplier must fix.
-	return {
-		"idx": row.row_number,
-		"purchase_order": row.purchase_order,
-		"purchase_order_item": po_item.name,
-		"item_code": row.item_code,
-		"qty": row.qty,
-	}
-
-
-def _accept_rows_within_remaining(
-	resolved: list[tuple[ParsedBulkRow, frappe._dict]],
-	*,
-	remaining_qty_by_name: dict[str, float | None],
-	invoices_that_do_not_consume: set[str],
-	cap_refusal: Callable[[dict], str | None],
-) -> tuple[dict[str, list[tuple[ParsedBulkRow, frappe._dict]]], list[dict]]:
-	"""Take Remaining Qty in file order. A row that does not fit leaves the figure unchanged.
-
-	``invoices_that_do_not_consume`` are groups the Stock Cap has already refused. Their
-	rows are still checked, so a real excess is reported, but they are not created and
-	must not reduce what a later row sees. ``cap_refusal`` gives a row's own Stock Cap
-	breach, if any, for the error on a row that exceeds Remaining Qty.
-	"""
-	running_remaining = dict(remaining_qty_by_name)
-	accepted: dict[str, list[tuple[ParsedBulkRow, frappe._dict]]] = {}
-	errors: list[dict] = []
-	for row, po_item in resolved:
-		remaining = running_remaining.get(po_item.name, 0)
-		if remaining is not None and row.qty > flt(remaining):
+	subcontracting_orders = {row.subcontracting_order for row in rows if row.subcontracting_order}
+	if subcontracting_orders:
+		open_orders = get_open_subcontracting_orders_for_supplier(
+			supplier, names=sorted(subcontracting_orders)
+		)
+		not_open = sorted(subcontracting_orders - {order.name for order in open_orders})
+		if not_open:
 			errors.append(
-				_over_remaining_error(
-					row_number=row.row_number,
-					invoice_no=row.supplier_invoice_no,
-					qty=row.qty,
-					remaining=remaining,
-					cap_message=cap_refusal(_cap_check_row(row, po_item)),
+				error_entry(
+					field="subcontracting_order",
+					message=_("These are not open Subcontracting Orders of this supplier: {0}").format(
+						", ".join(not_open)
+					),
 				)
 			)
-			continue
-		if row.supplier_invoice_no in invoices_that_do_not_consume:
-			continue
-		consume_remaining_qty(running_remaining, po_item.name, row.qty)
-		accepted.setdefault(row.supplier_invoice_no, []).append((row, po_item))
-	return accepted, errors
+	if errors:
+		raise PortalValidationError(errors)
 
 
-def _payloads_for_accepted_rows(
-	valid_groups: list[tuple[str, dict, list[ParsedBulkRow]]],
-	accepted_by_invoice: dict[str, list[tuple[ParsedBulkRow, frappe._dict]]],
-) -> list[tuple[dict, list[dict]]]:
-	payloads: list[tuple[dict, list[dict]]] = []
-	for invoice_no, header, _invoice_rows in valid_groups:
-		accepted = accepted_by_invoice.get(invoice_no) or []
-		if not accepted:
-			continue
-		items = []
-		for row, po_item in accepted:
-			item_rate = flt(row.rate) if row.rate is not None else flt(getattr(po_item, "rate", None))
-			items.append(
-				{
-					"purchase_order": row.purchase_order,
-					"purchase_order_item": po_item.name,
-					"item_code": row.item_code,
-					"uom": po_item.uom,
-					"qty": row.qty,
-					"rate": item_rate,
-				}
+def _merge_repeated_items(rows: list[ParsedBulkRow]) -> tuple[list[ParsedBulkRow], list[str]]:
+	"""Keep one row for an item an invoice repeats, with quantity 0 for the user to enter on the draft.
+
+	Rows that name different ``sr_no`` are different order lines, so each is kept. A row without
+	one repeats the first ``sr_no`` the invoice names for that item. The first row's rate is kept.
+	"""
+	by_item: dict[tuple[str, str], list[ParsedBulkRow]] = {}
+	for row in rows:
+		by_item.setdefault((row.supplier_invoice_no, row.item_code), []).append(row)
+
+	kept: list[ParsedBulkRow] = []
+	warnings: list[str] = []
+	for (invoice_no, item_code), item_rows in by_item.items():
+		first_sr_no = next((row.sr_no for row in item_rows if row.sr_no), "")
+		by_sr_no: dict[str, list[ParsedBulkRow]] = {}
+		for row in item_rows:
+			by_sr_no.setdefault(row.sr_no or first_sr_no, []).append(row)
+		for sr_no, same_line in by_sr_no.items():
+			if len(same_line) == 1:
+				kept.append(same_line[0])
+				continue
+			kept.append(replace(same_line[0], sr_no=sr_no, qty=0.0))
+			warnings.append(
+				_(
+					"Invoice {0}: rows {1} repeat item {2}. Only one line was added, with quantity 0. "
+					"Enter its quantity on the draft."
+				).format(invoice_no, ", ".join(str(row.row_number) for row in same_line), item_code)
 			)
-		payloads.append((header, items))
-	return payloads
+	return kept, warnings
+
+
+def _qty_available(
+	row: ParsedBulkRow, line: frappe._dict, remaining: dict[str, float | None]
+) -> float | None:
+	"""What ``row`` may still take from ``line``. None is a unit-price line: it has no ordered quantity.
+
+	A blank quantity never fills in the over-receipt allowance, only what is left of the order.
+	The Stock Cap is not looked at: saving the draft warns about it and submit blocks it.
+	"""
+	if row.purchase_order and not flt(line.qty):
+		return None
+	qty = flt(remaining[line.name])
+	if row.purchase_order and row.qty is None:
+		qty -= over_receipt_allowance_qty(line.item_code, line.qty)
+	return max(flt_qty(qty), 0.0)
+
+
+def _pick_line_and_qty(
+	row: ParsedBulkRow,
+	lines_by_key: dict[tuple[str, str], list[frappe._dict]],
+	lines_by_item: dict[tuple[str, str], list[frappe._dict]],
+	remaining: dict[str, float | None],
+) -> tuple[frappe._dict, float, str | None]:
+	"""The order line ``row`` ships, the quantity for the draft, and a warning when that became 0."""
+	named_line = None
+	if row.sr_no:
+		named_line = resolve_order_line(
+			order=row.order,
+			sr_no=row.sr_no,
+			item_code=row.item_code,
+			row_number=row.row_number,
+			invoice_no=row.supplier_invoice_no,
+			rows_by_key=lines_by_key,
+		)
+	item_lines = lines_by_item.get((row.order, row.item_code), [])
+	available = {line.name: _qty_available(row, line, remaining) for line in item_lines}
+	open_lines = [line for line in item_lines if available[line.name] != 0]
+	if not open_lines:
+		message = _("Row {0}: item {1} is not on {2}.")
+		if item_lines:
+			message = _("Row {0}: nothing is left to ship for item {1} on {2}.")
+		raise _row_error(
+			row.row_number,
+			"item_code",
+			row.supplier_invoice_no,
+			message.format(row.row_number, row.item_code, row.order),
+		)
+
+	line = named_line or open_lines[0]
+	can_take = available[line.name]
+	if can_take is None:
+		if row.qty is not None:
+			return line, row.qty, None
+		raise _row_error(
+			row.row_number,
+			"qty",
+			row.supplier_invoice_no,
+			_("Row {0}: enter a qty. {1} has no ordered quantity for item {2}.").format(
+				row.row_number, row.order, row.item_code
+			),
+		)
+	qty = can_take if row.qty is None else row.qty
+	if can_take and flt_qty(qty) <= can_take:
+		return line, qty, None
+	return (
+		line,
+		0.0,
+		_(
+			"Row {0}: only {1} of item {2} is left on row {3} of {4}, so the quantity was set to 0. "
+			"Enter it on the draft."
+		).format(row.row_number, can_take, row.item_code, line.idx, row.order),
+	)
+
+
+def _draft_items_by_row(rows: list[ParsedBulkRow]) -> tuple[dict[int, dict], list[dict], list[str]]:
+	"""The ASN Item for each CSV row that becomes one, keyed by row number, with errors and warnings.
+
+	Rows that state a quantity claim it first, in file order. Blank quantities take what is left.
+	"""
+	po_lines, po_remaining = fetch_purchase_order_items(
+		sorted({row.purchase_order for row in rows if row.purchase_order})
+	)
+	sco_lines, sco_remaining = fetch_subcontracting_order_items(
+		sorted({row.subcontracting_order for row in rows if row.subcontracting_order})
+	)
+	lines_by_key = {**po_lines, **sco_lines}
+	remaining = {**po_remaining, **sco_remaining}
+	lines_by_item: dict[tuple[str, str], list[frappe._dict]] = {}
+	for line in sorted(
+		(line for lines in lines_by_key.values() for line in lines), key=lambda line: line.idx
+	):
+		lines_by_item.setdefault((line.parent, line.item_code), []).append(line)
+
+	invoices_without_qty: dict[tuple[str, str], set[str]] = {}
+	for row in rows:
+		if row.qty is None:
+			invoices_without_qty.setdefault((row.order, row.item_code), set()).add(row.supplier_invoice_no)
+
+	kept_rows, warnings = _merge_repeated_items(rows)
+	items: dict[int, dict] = {}
+	errors: list[dict] = []
+	for row in sorted(kept_rows, key=lambda row: (row.qty is None, row.row_number)):
+		try:
+			if row.qty is None and len(invoices_without_qty[(row.order, row.item_code)]) > 1:
+				raise _row_error(
+					row.row_number,
+					"qty",
+					row.supplier_invoice_no,
+					_(
+						"Row {0}: enter a qty. Another invoice also leaves it blank for item {1} on {2}."
+					).format(row.row_number, row.item_code, row.order),
+				)
+			line, qty, warning = _pick_line_and_qty(row, lines_by_key, lines_by_item, remaining)
+		except PortalValidationError as exc:
+			errors.extend(exc.errors)
+			continue
+		if warning:
+			warnings.append(warning)
+		consume_remaining_qty(remaining, line.name, qty)
+		order_field = "purchase_order" if row.purchase_order else "subcontracting_order"
+		items[row.row_number] = {
+			order_field: row.order,
+			f"{order_field}_item": line.name,
+			"item_code": row.item_code,
+			"uom": line.uom,
+			"qty": qty,
+			"rate": flt(line.rate) if row.rate is None else row.rate,
+		}
+	return items, errors, warnings
 
 
 def create_bulk_asns_for_supplier(
 	supplier: str,
 	rows: list[ParsedBulkRow],
 	insert_asn=None,
-) -> list[str]:
-	return insert_bulk_asns(supplier, validate_bulk_rows(supplier, rows), insert_asn=insert_asn)
+) -> tuple[list[str], list[str]]:
+	"""Create one draft ASN per invoice; return their names and what the user should check on them."""
+	payloads, warnings = validate_bulk_rows(supplier, rows)
+	insert_asn = insert_asn or save_draft_asn
+	asn_names = []
+	for header, items in payloads:
+		logged = len(frappe.get_message_log())
+		# Desk upload: a refusal propagates and rolls the whole request back.
+		asn_names.append(insert_asn(supplier=supplier, header=header, items=items).name)
+		warnings.extend(_take_save_warnings(header["supplier_invoice_no"], logged))
+	return asn_names, warnings
 
 
-def validate_bulk_rows(supplier: str, rows: list[ParsedBulkRow]) -> list[tuple[dict, list[dict]]]:
-	"""Check a whole upload and return ``(header, items)`` for each ASN to create.
+def _take_save_warnings(invoice_no: str, logged_before: int) -> list[str]:
+	"""Move what saving the draft warned about, a Stock Cap Breach, from popups to the upload's warnings."""
+	log = frappe.get_message_log()
+	frappe.local.message_log = log[:logged_before]
+	return [
+		_("Invoice {0}: {1}").format(invoice_no, message.get("message")) for message in log[logged_before:]
+	]
+
+
+def validate_bulk_rows(
+	supplier: str, rows: list[ParsedBulkRow]
+) -> tuple[list[tuple[dict, list[dict]]], list[str]]:
+	"""Check a whole upload; return ``(header, items)`` for each draft ASN to create, and the warnings.
 
 	Raises PortalValidationError with the problems found, so nothing is created. The
 	number of queries does not grow with the number of rows or invoice groups.
@@ -830,12 +855,7 @@ def validate_bulk_rows(supplier: str, rows: list[ParsedBulkRow]) -> list[tuple[d
 	if not rows:
 		raise PortalValidationError([error_entry(field="items_csv", message=_("Upload a CSV with rows."))])
 
-	all_purchase_orders = sorted({row.purchase_order for row in rows})
-	validate_selected_purchase_orders(
-		supplier=supplier,
-		selected_purchase_orders=all_purchase_orders,
-		field="purchase_order",
-	)
+	_validate_orders_are_open(supplier, rows)
 
 	invoice_groups: dict[str, list[ParsedBulkRow]] = {}
 	for row in rows:
@@ -843,45 +863,19 @@ def validate_bulk_rows(supplier: str, rows: list[ParsedBulkRow]) -> list[tuple[d
 	validate_bulk_group_count(invoice_groups)
 	validate_supplier_invoices_not_reused(supplier, sorted(invoice_groups.keys()))
 
-	rows_by_key, remaining_qty_by_name = fetch_purchase_order_items(all_purchase_orders)
 	errors: list[dict] = []
-	valid_groups: list[tuple[str, dict, list[ParsedBulkRow]]] = []
-
+	valid_rows: list[ParsedBulkRow] = []
 	for invoice_no, invoice_rows in invoice_groups.items():
 		try:
 			validate_invoice_group_consistency(invoice_no, invoice_rows)
-			validate_invoice_group_single_purchase_order(invoice_no, invoice_rows)
-			validate_no_duplicate_po_sr_no(invoice_rows, invoice_no=invoice_no)
+			validate_invoice_group_single_order(invoice_no, invoice_rows)
 		except PortalValidationError as exc:
 			errors.extend(exc.errors)
 			continue
+		valid_rows.extend(invoice_rows)
 
-		valid_groups.append((invoice_no, _invoice_header(invoice_rows[0]), invoice_rows))
-
-	candidate_rows = [row for _invoice_no, _header, invoice_rows in valid_groups for row in invoice_rows]
-	resolved, resolve_errors = _resolve_bulk_rows(candidate_rows, rows_by_key)
-	errors.extend(resolve_errors)
-
-	# One set of cap reads for the whole upload; every check below evaluates against it.
-	cap_check = asn_rows_cap_check([_cap_check_row(row, po_item) for row, po_item in resolved])
-	# The caller's read permission on Item cannot change within one request.
-	detailed = may_see_stock_figures()
-
-	def cap_refusal(cap_row: dict) -> str | None:
-		breaches, _accepted = cap_check([cap_row])
-		return format_breaches(breaches, detailed=detailed) if breaches else None
-
-	cap_errors = _collect_stock_cap_errors(resolved, cap_check, detailed)
-	breaching_invoices = {error["invoice_no"] for error in cap_errors if error.get("invoice_no")}
-	accepted_by_invoice, qty_errors = _accept_rows_within_remaining(
-		resolved,
-		remaining_qty_by_name=remaining_qty_by_name,
-		invoices_that_do_not_consume=breaching_invoices,
-		cap_refusal=cap_refusal,
-	)
-	errors.extend(qty_errors)
-	errors.extend(cap_errors)
-
+	items_by_row, row_errors, warnings = _draft_items_by_row(valid_rows)
+	errors.extend(row_errors)
 	if errors:
 		raise PortalValidationError(
 			[
@@ -889,32 +883,47 @@ def validate_bulk_rows(supplier: str, rows: list[ParsedBulkRow]) -> list[tuple[d
 				error_entry(field="bulk", message=_("No ASNs created due to validation failures.")),
 			]
 		)
-	return _payloads_for_accepted_rows(valid_groups, accepted_by_invoice)
+	payloads = [
+		(
+			_invoice_header(invoice_rows),
+			[items_by_row[row.row_number] for row in invoice_rows if row.row_number in items_by_row],
+		)
+		for invoice_rows in invoice_groups.values()
+	]
+	return payloads, warnings
 
 
-def insert_bulk_asns(
+def create_bulk_asns_job(
 	supplier: str,
 	payloads: list[tuple[dict, list[dict]]],
-	insert_asn=None,
-) -> list[str]:
-	# Desk upload: a refusal propagates and rolls the whole request back.
-	insert_asn = insert_asn or insert_and_submit_asn
-	return [insert_asn(supplier=supplier, header=header, items=items).name for header, items in payloads]
+	notify_user: str,
+	warnings: list[str] | None = None,
+) -> None:
+	"""Background half of a portal bulk upload: create the drafts the request validated, then email the user.
 
-
-def create_bulk_asns_job(supplier: str, payloads: list[tuple[dict, list[dict]]], notify_user: str) -> None:
-	"""Background half of a portal bulk upload: create the ASNs the request validated, then email the user.
-
-	The ASN controller checks each one again on submit. A refusal or an unexpected error
-	stops the run; the ASNs already submitted stay, and the email names them.
+	The ASN controller checks each one again on save. A refusal or an unexpected error
+	stops the run; the drafts already created stay, and the email names them.
 	"""
+	warnings = list(warnings or [])
 	asn_names: list[str] = []
 	errors: list[dict] = []
 	for header, items in payloads:
+		logged = len(frappe.get_message_log())
 		try:
 			asn = _create_claimed_asn(supplier, header, items)
 		except PortalValidationError as exc:
 			errors = exc.errors
+			break
+		except frappe.ValidationError as exc:
+			# The controller refused this draft, e.g. the quantity went to another ASN meanwhile.
+			frappe.db.rollback()
+			errors = [
+				error_entry(
+					field="bulk",
+					invoice_no=header.get("supplier_invoice_no"),
+					message=_("Invoice {0}: {1}").format(header.get("supplier_invoice_no"), str(exc)),
+				)
+			]
 			break
 		except Exception:
 			# Job entry point: a caught error is not rolled back for us. Undo this ASN only;
@@ -932,10 +941,11 @@ def create_bulk_asns_job(supplier: str, payloads: list[tuple[dict, list[dict]]],
 			]
 			break
 		# Batch job: commit each ASN so a later failure, timeout or killed worker cannot undo
-		# the ones already submitted, locks stay short, and a rerun sees their invoice numbers.
+		# the ones already created, locks stay short, and a rerun sees their invoice numbers.
 		frappe.db.commit()  # nosemgrep: frappe-manual-commit - per-ASN batch commit, see above
 		asn_names.append(asn.name)
-	_email_bulk_result(notify_user, asn_names, errors)
+		warnings.extend(_take_save_warnings(header.get("supplier_invoice_no"), logged))
+	_email_bulk_result(notify_user, asn_names, errors, warnings)
 
 
 def _create_claimed_asn(supplier: str, header: dict, items: list[dict]):
@@ -947,12 +957,12 @@ def _create_claimed_asn(supplier: str, header: dict, items: list[dict]):
 	"""
 	try:
 		_claim_supplier_invoice(supplier, header.get("supplier_invoice_no"))
-		return insert_and_submit_asn(supplier=supplier, header=header, items=items)
+		return save_draft_asn(supplier=supplier, header=header, items=items)
 	except frappe.QueryDeadlockError:
 		# Earlier ASNs are committed, so this undoes only this attempt.
 		frappe.db.rollback()
 	_claim_supplier_invoice(supplier, header.get("supplier_invoice_no"))
-	return insert_and_submit_asn(supplier=supplier, header=header, items=items)
+	return save_draft_asn(supplier=supplier, header=header, items=items)
 
 
 def _claim_supplier_invoice(supplier: str, invoice_no: str | None) -> None:
@@ -978,8 +988,13 @@ def _claim_supplier_invoice(supplier: str, invoice_no: str | None) -> None:
 		)
 
 
-def _email_bulk_result(user: str, asn_names: list[str], errors: list[dict]) -> None:
-	lines = [_("Created and submitted {0} ASN(s): {1}").format(len(asn_names), ", ".join(asn_names) or "-")]
+def _email_bulk_result(user: str, asn_names: list[str], errors: list[dict], warnings: list[str]) -> None:
+	lines = [_("Created {0} draft ASN(s): {1}").format(len(asn_names), ", ".join(asn_names) or "-")]
+	if asn_names:
+		lines.append(_("Review each draft, then submit it."))
+	if warnings:
+		lines.append(_("Check these on the drafts:"))
+		lines.extend(bounded_warnings(warnings))
 	if errors:
 		lines.append(_("The remaining invoices were not created:"))
 		lines.extend(error.get("message") or "" for error in errors)
@@ -988,49 +1003,6 @@ def _email_bulk_result(user: str, asn_names: list[str], errors: list[dict]) -> N
 		subject=_("Bulk ASN upload stopped") if errors else _("Bulk ASN upload finished"),
 		message="<br>".join(escape_html(line) for line in lines),
 	)
-
-
-def _collect_stock_cap_errors(
-	resolved: list[tuple[ParsedBulkRow, frappe._dict]],
-	cap_check: Callable[..., tuple[list, dict[tuple[str, str], float]]],
-	detailed: bool,
-) -> list[dict]:
-	"""Evaluate the cap per invoice group before any ASN is inserted.
-
-	Headroom taken by an earlier breach-free group is carried forward so one upload
-	cannot drive an item past its maximum across several ASNs. Only ``accepted``, the
-	incoming quantities ``evaluate()`` itself counted, is folded in, and only for groups
-	that came back breach-free.
-
-	Message text goes through the same redaction gate as the ASN controller
-	(``format_breaches(..., detailed=...)``): portal suppliers have no ``read`` permission
-	on ``Item`` and must not see On Hand, In Transit, or Maximum Stock.
-	"""
-	rows_by_invoice: dict[str, list[dict]] = {}
-	for row, po_item in resolved:
-		rows_by_invoice.setdefault(row.supplier_invoice_no, []).append(_cap_check_row(row, po_item))
-
-	consumed: dict[tuple[str, str], float] = {}
-	errors: list[dict] = []
-	for invoice_no, cap_rows in rows_by_invoice.items():
-		breaches, accepted = cap_check(cap_rows, consumed=consumed)
-		for breach in breaches:
-			errors.append(
-				error_entry(
-					field="items_csv",
-					invoice_no=invoice_no,
-					message=format_breaches([breach], detailed=detailed),
-					row_number=breach.row_idxs[0] if breach.row_idxs else None,
-				)
-			)
-
-		if breaches:
-			continue
-
-		for key, qty in accepted.items():
-			consumed[key] = consumed.get(key, 0.0) + qty
-
-	return errors
 
 
 def create_job_asn_for_supplier(
@@ -1085,23 +1057,17 @@ def create_job_asn_for_supplier(
 			}
 		)
 
-	return insert_and_submit_asn(
-		supplier=supplier,
-		header=header,
-		items=items,
-		asn_name=asn_name,
-		submit=False,
-	)
+	return save_draft_asn(supplier=supplier, header=header, items=items, asn_name=asn_name)
 
 
-def insert_and_submit_asn(
+def save_draft_asn(
 	*,
 	supplier: str,
 	header: dict,
 	items: list[dict],
 	asn_name: str | None = None,
-	submit: bool = True,
 ):
+	"""Create a draft ASN, or replace the header and items of the draft ``asn_name``."""
 	header_fields = {
 		"supplier_invoice_no": header.get("supplier_invoice_no"),
 		"supplier_invoice_date": header.get("supplier_invoice_date"),
@@ -1124,35 +1090,13 @@ def insert_and_submit_asn(
 	else:
 		asn = frappe.get_doc({"doctype": "ASN", "supplier": supplier, "items": items, **header_fields})
 	asn.flags.ignore_permissions = True
-	if not submit:
-		# A draft is for review and editing. Scan codes are created in on_submit.
-		# Mandatory invoice number, items, and quantity are enforced on submit.
-		asn.flags.ignore_mandatory = True
-		for item in getattr(asn, "items", None) or []:
-			item.flags.ignore_mandatory = True
-		if asn_name:
-			asn.save()
-		else:
-			asn.insert()
-		return asn
-	# Earlier invoice groups in this request are already submitted and must stay.
-	# A savepoint undoes only this draft when submit is refused. PortalValidationError
-	# is rendered as a form error, so the request itself commits; without the rollback
-	# the draft would commit with it and block the invoice number.
-	frappe.db.savepoint("asn_portal_submit")
-	try:
-		if asn_name:
-			asn.save()
-		else:
-			asn.insert()
-		asn.submit()
-	except frappe.ValidationError as exc:
-		try:
-			frappe.db.rollback(save_point="asn_portal_submit")
-		except Exception:
-			frappe.log_error(
-				title="ASN portal submit: failed to roll back orphaned draft",
-				message=frappe.get_traceback(),
-			)
-		raise PortalValidationError([error_entry(field="items_csv", message=str(exc))]) from exc
+	# A draft is for review and editing. Scan codes are created in on_submit.
+	# Mandatory invoice number, items, and quantity are enforced on submit.
+	asn.flags.ignore_mandatory = True
+	for item in getattr(asn, "items", None) or []:
+		item.flags.ignore_mandatory = True
+	if asn_name:
+		asn.save()
+	else:
+		asn.insert()
 	return asn

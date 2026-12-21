@@ -27,7 +27,7 @@ context("ASN New Services nightly — validation error branches", () => {
 		cy.login(seededData.portal_user, seededData.portal_password);
 	});
 
-	it("rejects duplicate PO SR No in same invoice group", () => {
+	it("keeps one line and warns when an invoice repeats an sr_no", () => {
 		const po = seededData.purchase_orders[0];
 		const invNo = "DUP-PO-SRN-" + Date.now();
 		const csv = [
@@ -46,7 +46,10 @@ context("ASN New Services nightly — validation error branches", () => {
 			{ force: true }
 		);
 		cy.get("form#asn-bulk-upload-form button[type='submit']").click();
-		cy.get("#bulk-pane .alert.alert-danger", { timeout: 15000 }).should("be.visible");
+		cy.get("#bulk-pane .alert.alert-warning", { timeout: 15000 }).should(
+			"contain",
+			"rows 2, 3 repeat item"
+		);
 	});
 
 	it("leaves the supplier invoice amount for the user to enter", () => {

@@ -14,8 +14,7 @@ from asn_module.templates.pages.asn_new_services import (
 	ParsedBulkRow,
 	ParsedSingleRow,
 	PortalValidationError,
-	resolve_po_item,
-	validate_no_duplicate_po_sr_no,
+	resolve_order_line,
 	validate_supplier_invoices_not_reused,
 )
 from asn_module.tests.compat import IntegrationTestCase
@@ -235,7 +234,7 @@ class TestASNNewPortalPage(IntegrationTestCase):
 		):
 			asn_new._parse_bulk_csv_rows()
 
-	def test_parse_bulk_csv_rows_rejects_empty_supplier_invoice_amount(self):
+	def test_parse_bulk_csv_rows_accepts_empty_supplier_invoice_amount(self):
 		csv_content = _bulk_csv_content(
 			"INV-1,"
 			f"{_test_dates()['supplier_invoice_date']},{_test_dates()['expected_delivery_date']},"
@@ -244,24 +243,9 @@ class TestASNNewPortalPage(IntegrationTestCase):
 		request = SimpleNamespace(
 			files={"bulk_items_csv": SimpleNamespace(filename="items.csv", stream=BytesIO(csv_content))}
 		)
-		with (
-			patch("asn_module.templates.pages.asn_new.frappe.request", request),
-			self.assertRaises(PortalValidationError),
-		):
-			asn_new._parse_bulk_csv_rows()
-
-	def test_parse_bulk_csv_rows_rejects_header_order_mismatch(self):
-		csv_content = (
-			b"supplier_invoice_no,purchase_order,sr_no,item_code,qty,rate\nINV-1,PO-0001,1,ITEM-001,10,25\n"
-		)
-		request = SimpleNamespace(
-			files={"bulk_items_csv": SimpleNamespace(filename="items.csv", stream=BytesIO(csv_content))}
-		)
-		with (
-			patch("asn_module.templates.pages.asn_new.frappe.request", request),
-			self.assertRaises(PortalValidationError),
-		):
-			asn_new._parse_bulk_csv_rows()
+		with patch("asn_module.templates.pages.asn_new.frappe.request", request):
+			rows = asn_new._parse_bulk_csv_rows()
+		self.assertEqual(rows[0].supplier_invoice_amount, 0)
 
 	def test_parse_bulk_csv_rows_accepts_100_item_rows(self):
 		rows = [
@@ -450,13 +434,14 @@ class TestASNNewPortalPage(IntegrationTestCase):
 				SimpleNamespace(user="supplier@example.com"),
 			),
 			patch("asn_module.templates.pages.asn_new._get_supplier_for_user", return_value="Supp-001"),
-			patch("asn_module.templates.pages.asn_new._queue_bulk_asns", return_value=2),
+			patch("asn_module.templates.pages.asn_new._queue_bulk_asns", return_value=(2, ["Check me"])),
 			patch("asn_module.templates.pages.asn_new.frappe.local", _fake_frappe_local()),
 		):
 			asn_new.get_context(context)
 
 		self.assertEqual(context.active_tab, "bulk")
-		self.assertIn("2 ASN(s) are queued", context.bulk_success)
+		self.assertIn("2 draft ASN(s) are queued", context.bulk_success)
+		self.assertEqual(context.bulk_warnings, ["Check me"])
 
 	def test_validate_supplier_invoices_not_reused_raises_portal_error(self):
 		with patch("asn_module.templates.pages.asn_new_services.frappe.get_all", return_value=["INV-DUP"]):
@@ -493,50 +478,10 @@ class TestASNNewPortalPage(IntegrationTestCase):
 		with patch("asn_module.templates.pages.asn_new_services.frappe.get_all", side_effect=get_all):
 			validate_supplier_invoices_not_reused("Supp-001", ["INV-1"], exclude_asn_name="ASN-DRAFT")
 
-	def test_service_rejects_duplicate_po_sr_no_in_same_invoice_group(self):
-		rows = [
-			ParsedBulkRow(
-				row_number=2,
-				supplier_invoice_no="INV-1",
-				supplier_invoice_date=_test_dates()["supplier_invoice_date"],
-				expected_delivery_date=_test_dates()["expected_delivery_date"],
-				lr_no="",
-				lr_date="",
-				transporter_name="",
-				vehicle_number="",
-				driver_contact="",
-				supplier_invoice_amount=100,
-				purchase_order="PO-0001",
-				sr_no="10",
-				item_code="ITEM-001",
-				qty=1,
-				rate=10,
-			),
-			ParsedBulkRow(
-				row_number=3,
-				supplier_invoice_no="INV-1",
-				supplier_invoice_date=_test_dates()["supplier_invoice_date"],
-				expected_delivery_date=_test_dates()["expected_delivery_date"],
-				lr_no="",
-				lr_date="",
-				transporter_name="",
-				vehicle_number="",
-				driver_contact="",
-				supplier_invoice_amount=100,
-				purchase_order="PO-0001",
-				sr_no="10",
-				item_code="ITEM-001",
-				qty=1,
-				rate=10,
-			),
-		]
+	def test_service_resolve_order_line_rejects_zero_and_multiple_matches(self):
 		with self.assertRaises(PortalValidationError):
-			validate_no_duplicate_po_sr_no(rows, invoice_no="INV-1")
-
-	def test_service_resolve_po_item_rejects_zero_and_multiple_matches(self):
-		with self.assertRaises(PortalValidationError):
-			resolve_po_item(
-				purchase_order="PO-0001",
+			resolve_order_line(
+				order="PO-0001",
 				sr_no="1",
 				item_code="ITEM-001",
 				row_number=1,
@@ -545,8 +490,8 @@ class TestASNNewPortalPage(IntegrationTestCase):
 			)
 
 		with self.assertRaises(PortalValidationError):
-			resolve_po_item(
-				purchase_order="PO-0001",
+			resolve_order_line(
+				order="PO-0001",
 				sr_no="1",
 				item_code="ITEM-001",
 				row_number=1,
@@ -621,7 +566,7 @@ class TestASNNewPortalPage(IntegrationTestCase):
 			patch("asn_module.templates.pages.asn_new._request_value", return_value="INV-1"),
 			patch("asn_module.templates.pages.asn_new._parse_single_rows", return_value=[]),
 			patch(
-				"asn_module.templates.pages.asn_new._insert_and_submit_asn",
+				"asn_module.templates.pages.asn_new.save_draft_asn",
 				return_value=SimpleNamespace(name="ASN-DRAFT"),
 			),
 		):
@@ -660,17 +605,16 @@ class TestASNNewPortalPage(IntegrationTestCase):
 			patch("asn_module.templates.pages.asn_new._request_value", return_value=""),
 			patch("asn_module.templates.pages.asn_new._parse_single_rows", return_value=[]),
 			patch(
-				"asn_module.templates.pages.asn_new._insert_and_submit_asn",
+				"asn_module.templates.pages.asn_new.save_draft_asn",
 				return_value=SimpleNamespace(name="ASN-DRAFT-1"),
-			) as insert_submit,
+			) as save_draft,
 		):
 			result = asn_new._create_single_asn("Supp-001")
 
 		self.assertEqual(result.asn_names, ["ASN-DRAFT-1"])
 		self.assertTrue(result.incomplete)
-		self.assertEqual(insert_submit.call_args.kwargs["items"], [])
-		self.assertEqual(insert_submit.call_args.kwargs["header"]["draft_purchase_order"], "PO-0001")
-		self.assertFalse(insert_submit.call_args.kwargs["submit"])
+		self.assertEqual(save_draft.call_args.kwargs["items"], [])
+		self.assertEqual(save_draft.call_args.kwargs["header"]["draft_purchase_order"], "PO-0001")
 
 	def test_single_draft_is_incomplete_until_submit_would_accept_its_header(self):
 		header = {
@@ -777,14 +721,14 @@ class TestASNNewPortalPage(IntegrationTestCase):
 			patch("asn_module.templates.pages.asn_new._parse_single_rows", return_value=[]),
 			patch("asn_module.templates.pages.asn_new.supplier_draft_asn_name", return_value="ASN-1"),
 			patch("asn_module.templates.pages.asn_new.frappe.db.exists", return_value="ASN-ITEM-1") as exists,
-			patch("asn_module.templates.pages.asn_new._insert_and_submit_asn") as insert_submit,
+			patch("asn_module.templates.pages.asn_new.save_draft_asn") as save_draft,
 			self.assertRaises(PortalValidationError) as ctx,
 		):
 			asn_new._create_single_asn("Supp-001")
 
 		self.assertEqual(ctx.exception.errors[0]["field"], "subcontracting_order")
 		self.assertEqual(exists.call_args.args[1]["parent"], "ASN-1")
-		insert_submit.assert_not_called()
+		save_draft.assert_not_called()
 
 	def test_create_single_asn_rejects_unselected_purchase_order_row(self):
 		rows = [
@@ -847,14 +791,14 @@ class TestASNNewPortalPage(IntegrationTestCase):
 				return_value=({("PO-0001", "1"): [po_item]}, {"POI-1": 5}),
 			),
 			patch(
-				"asn_module.templates.pages.asn_new._insert_and_submit_asn",
+				"asn_module.templates.pages.asn_new.save_draft_asn",
 				return_value=SimpleNamespace(name="ASN-0001"),
-			) as insert_submit,
+			) as save_draft,
 		):
 			result = asn_new._create_single_asn("Supp-001")
 
 		self.assertEqual(result.asn_names, ["ASN-0001"])
-		kwargs = insert_submit.call_args.kwargs
+		kwargs = save_draft.call_args.kwargs
 		self.assertEqual(kwargs["supplier"], "Supp-001")
 		self.assertEqual(kwargs["items"][0]["purchase_order_item"], "POI-1")
 		self.assertEqual(kwargs["items"][0]["uom"], "Nos")
@@ -888,13 +832,13 @@ class TestASNNewPortalPage(IntegrationTestCase):
 				return_value=({("PO-0001", "1"): [po_item]}, {"POI-1": 5}),
 			),
 			patch(
-				"asn_module.templates.pages.asn_new._insert_and_submit_asn",
+				"asn_module.templates.pages.asn_new.save_draft_asn",
 				return_value=SimpleNamespace(name="ASN-0001"),
-			) as insert_submit,
+			) as save_draft,
 		):
 			asn_new._create_single_asn("Supp-001")
 
-		self.assertEqual(insert_submit.call_args.kwargs["items"][0]["rate"], 55)
+		self.assertEqual(save_draft.call_args.kwargs["items"][0]["rate"], 55)
 
 	def test_create_bulk_asn_rejects_multiple_purchase_orders_in_invoice_group(self):
 		rows = [
@@ -946,7 +890,7 @@ class TestASNNewPortalPage(IntegrationTestCase):
 			with self.assertRaises(PortalValidationError) as ctx:
 				asn_new._queue_bulk_asns("Supp-001")
 		messages = " ".join(error.get("message", "") for error in ctx.exception.errors)
-		self.assertIn("single Purchase Order", messages)
+		self.assertIn("must name a single order. Expected PO-0001, found PO-0002", messages)
 
 	def test_create_bulk_asn_creates_one_asn_per_invoice_group(self):
 		rows = [
@@ -986,8 +930,16 @@ class TestASNNewPortalPage(IntegrationTestCase):
 			),
 		]
 		rows_by_key = {
-			("PO-0001", "1"): [SimpleNamespace(name="POI-1", item_code="ITEM-001", uom="Nos", rate=10)],
-			("PO-0002", "1"): [SimpleNamespace(name="POI-2", item_code="ITEM-002", uom="Nos", rate=20)],
+			("PO-0001", "1"): [
+				frappe._dict(
+					name="POI-1", parent="PO-0001", idx=1, item_code="ITEM-001", uom="Nos", rate=10, qty=10
+				)
+			],
+			("PO-0002", "1"): [
+				frappe._dict(
+					name="POI-2", parent="PO-0002", idx=1, item_code="ITEM-002", uom="Nos", rate=20, qty=10
+				)
+			],
 		}
 		remaining_qty = {"POI-1": 10, "POI-2": 10}
 
@@ -1001,13 +953,13 @@ class TestASNNewPortalPage(IntegrationTestCase):
 				return_value=(rows_by_key, remaining_qty),
 			),
 			patch("asn_module.templates.pages.asn_new.frappe.enqueue") as enqueue,
-			patch("asn_module.templates.pages.asn_new_services.insert_and_submit_asn") as insert_submit,
+			patch("asn_module.templates.pages.asn_new_services.save_draft_asn") as save_draft,
 		):
-			queued = asn_new._queue_bulk_asns("Supp-001")
+			queued, warnings = asn_new._queue_bulk_asns("Supp-001")
 
 		# Validation runs in the request; creation is left to the long-queue job, after commit.
-		self.assertEqual(queued, 2)
-		insert_submit.assert_not_called()
+		self.assertEqual((queued, warnings), (2, []))
+		save_draft.assert_not_called()
 		enqueue.assert_called_once()
 		self.assertEqual(enqueue.call_args.args, (BULK_ASN_JOB,))
 		kwargs = enqueue.call_args.kwargs
@@ -1016,6 +968,7 @@ class TestASNNewPortalPage(IntegrationTestCase):
 		self.assertTrue(kwargs["enqueue_after_commit"])
 		self.assertEqual(kwargs["supplier"], "Supp-001")
 		self.assertEqual(kwargs["notify_user"], frappe.session.user)
+		self.assertEqual(kwargs["warnings"], [])
 		self.assertEqual(
 			[header["supplier_invoice_no"] for header, _items in kwargs["payloads"]], ["INV-1", "INV-2"]
 		)
@@ -1025,7 +978,7 @@ class TestASNNewPortalPage(IntegrationTestCase):
 			payloads = [({"supplier_invoice_no": invoice_no}, [])]
 			with (
 				patch("asn_module.templates.pages.asn_new._parse_bulk_csv_rows", return_value=[]),
-				patch("asn_module.templates.pages.asn_new.validate_bulk_rows", return_value=payloads),
+				patch("asn_module.templates.pages.asn_new.validate_bulk_rows", return_value=(payloads, [])),
 				patch("asn_module.templates.pages.asn_new.frappe.enqueue") as enqueue,
 			):
 				asn_new._queue_bulk_asns(supplier)
@@ -1210,7 +1163,7 @@ class TestASNNewPortalPage(IntegrationTestCase):
 		csv_content = _bulk_csv_content(
 			"INV-1,"
 			f"{_test_dates()['supplier_invoice_date']},{_test_dates()['expected_delivery_date']},"
-			f"LR-1,{_test_dates()['lr_date']},TR-1,MH12AB1234,,250,PO-0001,,ITEM-001,10,25"
+			f"LR-1,{_test_dates()['lr_date']},TR-1,MH12AB1234,,250,,1,,10,25"
 		)
 		request = SimpleNamespace(
 			files={"bulk_items_csv": SimpleNamespace(filename="items.csv", stream=BytesIO(csv_content))}
@@ -1222,14 +1175,19 @@ class TestASNNewPortalPage(IntegrationTestCase):
 			asn_new._parse_bulk_csv_rows()
 
 		self.assertEqual(ctx.exception.errors[0]["field"], "row")
-		self.assertIn("sr_no", ctx.exception.errors[0]["message"])
+		self.assertIn("item_code, purchase_order or subcontracting_order", ctx.exception.errors[0]["message"])
 
-	def test_insert_and_submit_asn_sets_ignore_permissions_and_submits(self):
+	def test_saving_a_portal_draft_does_not_submit(self):
+		calls = []
 		fake_asn = SimpleNamespace(
-			flags=SimpleNamespace(), insert=lambda **_kwargs: None, submit=lambda: None
+			flags=SimpleNamespace(),
+			name="ASN-DRAFT-1",
+			insert=lambda **_kwargs: calls.append("insert"),
+			save=lambda **_kwargs: calls.append("save"),
+			submit=lambda: calls.append("submit"),
 		)
-		with patch("asn_module.templates.pages.asn_new.frappe.get_doc", return_value=fake_asn) as get_doc:
-			result = asn_new._insert_and_submit_asn(
+		with patch("asn_module.templates.pages.asn_new_services.frappe.get_doc", return_value=fake_asn):
+			result = asn_new.save_draft_asn(
 				supplier="Supp-001",
 				header={
 					"supplier_invoice_no": "INV-1",
@@ -1242,31 +1200,6 @@ class TestASNNewPortalPage(IntegrationTestCase):
 
 		self.assertIs(result, fake_asn)
 		self.assertTrue(fake_asn.flags.ignore_permissions)
-		self.assertEqual(get_doc.call_args.args[0]["supplier_invoice_amount"], 100)
-
-	def test_saving_a_portal_draft_does_not_submit(self):
-		calls = []
-		fake_asn = SimpleNamespace(
-			flags=SimpleNamespace(),
-			name="ASN-DRAFT-1",
-			insert=lambda **_kwargs: calls.append("insert"),
-			save=lambda **_kwargs: calls.append("save"),
-			submit=lambda: calls.append("submit"),
-		)
-		with patch("asn_module.templates.pages.asn_new_services.frappe.get_doc", return_value=fake_asn):
-			result = asn_new._insert_and_submit_asn(
-				supplier="Supp-001",
-				header={
-					"supplier_invoice_no": "INV-1",
-					"supplier_invoice_date": _test_dates()["supplier_invoice_date"],
-					"expected_delivery_date": _test_dates()["expected_delivery_date"],
-					"supplier_invoice_amount": 100,
-				},
-				items=[{"item_code": "ITEM-001", "qty": 1}],
-				submit=False,
-			)
-
-		self.assertIs(result, fake_asn)
 		self.assertEqual(calls, ["insert"])
 
 	def test_create_single_asn_saves_a_draft_when_asked(self):
@@ -1298,15 +1231,14 @@ class TestASNNewPortalPage(IntegrationTestCase):
 				return_value=({("PO-0001", "1"): [po_item]}, {"POI-1": 5}),
 			),
 			patch(
-				"asn_module.templates.pages.asn_new._insert_and_submit_asn",
+				"asn_module.templates.pages.asn_new.save_draft_asn",
 				return_value=SimpleNamespace(name="ASN-DRAFT-1"),
-			) as insert_submit,
+			) as save_draft,
 		):
 			result = asn_new._create_single_asn("Supp-001")
 
 		self.assertEqual(result.asn_names, ["ASN-DRAFT-1"])
-		self.assertFalse(insert_submit.call_args.kwargs["submit"])
-		self.assertEqual(insert_submit.call_count, 1)
+		self.assertEqual(save_draft.call_count, 1)
 
 	def test_create_single_asn_saves_every_row_on_one_draft(self):
 		rows = [
@@ -1347,16 +1279,15 @@ class TestASNNewPortalPage(IntegrationTestCase):
 				return_value=(po_items, {"POI-1": 5, "POI-2": 5}),
 			),
 			patch(
-				"asn_module.templates.pages.asn_new._insert_and_submit_asn",
+				"asn_module.templates.pages.asn_new.save_draft_asn",
 				return_value=SimpleNamespace(name="ASN-DRAFT-1"),
-			) as insert_submit,
+			) as save_draft,
 		):
 			asn_new._create_single_asn("Supp-001")
 
-		self.assertEqual(insert_submit.call_count, 1)
-		saved = insert_submit.call_args.kwargs["items"]
+		self.assertEqual(save_draft.call_count, 1)
+		saved = save_draft.call_args.kwargs["items"]
 		self.assertEqual([row["item_code"] for row in saved], ["ITEM-001", "ITEM-002"])
-		self.assertFalse(insert_submit.call_args.kwargs["submit"])
 
 	def test_the_single_form_saves_a_draft_even_when_submit_is_posted(self):
 		rows = [
@@ -1387,85 +1318,13 @@ class TestASNNewPortalPage(IntegrationTestCase):
 				return_value=({("PO-0001", "1"): [po_item]}, {"POI-1": 5}),
 			),
 			patch(
-				"asn_module.templates.pages.asn_new._insert_and_submit_asn",
+				"asn_module.templates.pages.asn_new.save_draft_asn",
 				return_value=SimpleNamespace(name="ASN-DRAFT-1"),
-			) as insert_submit,
+			) as save_draft,
 		):
 			asn_new._create_single_asn("Supp-001")
 
-		self.assertFalse(insert_submit.call_args.kwargs["submit"])
-
-	def test_insert_and_submit_asn_raises_portal_validation_error_on_submit_failure(self):
-		def _raise_on_submit():
-			raise FrappeValidationError("Item ITEM-001: stock cap breached")
-
-		fake_asn = SimpleNamespace(
-			doctype="ASN",
-			name="ASN-FAKE-0001",
-			flags=SimpleNamespace(),
-			insert=lambda **_kwargs: None,
-			submit=_raise_on_submit,
-		)
-		with (
-			patch("asn_module.templates.pages.asn_new.frappe.get_doc", return_value=fake_asn),
-			patch("asn_module.templates.pages.asn_new_services.frappe.db.rollback") as rollback,
-		):
-			with self.assertRaises(PortalValidationError) as ctx:
-				asn_new._insert_and_submit_asn(
-					supplier="Supp-001",
-					header={
-						"supplier_invoice_no": "INV-1",
-						"supplier_invoice_date": _test_dates()["supplier_invoice_date"],
-						"expected_delivery_date": _test_dates()["expected_delivery_date"],
-						"supplier_invoice_amount": 100,
-					},
-					items=[{"item_code": "ITEM-001", "qty": 1}],
-				)
-
-		self.assertEqual(ctx.exception.errors[0]["field"], "items_csv")
-		self.assertIn("Item ITEM-001: stock cap breached", ctx.exception.errors[0]["message"])
-		rollback.assert_called_once_with(save_point="asn_portal_submit")
-
-	def test_insert_and_submit_asn_raises_original_error_when_rollback_fails(self):
-		"""Rolling the draft back is itself fallible. That failure must not replace the
-		original validation error with a raw traceback. The caller still sees the portal
-		error, and the rollback failure is logged.
-		"""
-
-		def _raise_on_submit():
-			raise FrappeValidationError("Item ITEM-001: stock cap breached")
-
-		fake_asn = SimpleNamespace(
-			doctype="ASN",
-			name="ASN-FAKE-0001",
-			flags=SimpleNamespace(),
-			insert=lambda **_kwargs: None,
-			submit=_raise_on_submit,
-		)
-		with (
-			patch("asn_module.templates.pages.asn_new.frappe.get_doc", return_value=fake_asn),
-			patch(
-				"asn_module.templates.pages.asn_new_services.frappe.db.rollback",
-				side_effect=frappe.ValidationError("savepoint missing"),
-			) as rollback,
-			patch("asn_module.templates.pages.asn_new_services.frappe.log_error") as log_error,
-		):
-			with self.assertRaises(PortalValidationError) as ctx:
-				asn_new._insert_and_submit_asn(
-					supplier="Supp-001",
-					header={
-						"supplier_invoice_no": "INV-1",
-						"supplier_invoice_date": _test_dates()["supplier_invoice_date"],
-						"expected_delivery_date": _test_dates()["expected_delivery_date"],
-						"supplier_invoice_amount": 100,
-					},
-					items=[{"item_code": "ITEM-001", "qty": 1}],
-				)
-
-		self.assertEqual(ctx.exception.errors[0]["field"], "items_csv")
-		self.assertIn("Item ITEM-001: stock cap breached", ctx.exception.errors[0]["message"])
-		rollback.assert_called_once_with(save_point="asn_portal_submit")
-		log_error.assert_called_once()
+		save_draft.assert_called_once()
 
 	def test_get_context_rejects_non_supplier(self):
 		context = SimpleNamespace()
@@ -1554,6 +1413,7 @@ class TestPortalTemplateEscapesServerText(IntegrationTestCase):
 			single_errors=[{"row_number": 1, "message": self.PAYLOAD}],
 			bulk_errors=[{"invoice_no": self.PAYLOAD, "row_number": 2, "message": self.PAYLOAD}],
 			bulk_success=self.PAYLOAD,
+			bulk_warnings=[self.PAYLOAD],
 			asn_name=self.PAYLOAD,
 			supplier=self.PAYLOAD,
 		)

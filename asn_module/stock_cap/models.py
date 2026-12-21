@@ -33,10 +33,10 @@ class CapContext:
 @dataclass(frozen=True)
 class Breach:
 	"""``baseline`` is everything counted against the cap except this document's own incoming
-	quantity: ``on_hand + in_transit + consumed``, exactly as evaluate() computes the non-incoming
+	quantity: ``on_hand + in_transit``, exactly as evaluate() computes the non-incoming
 	part of ``projected``. It is stored rather than derived (e.g. via ``projected - incoming``)
 	because that round-trip loses precision: floating-point addition can absorb a tiny on_hand/
-	in_transit/consumed residual into a much larger incoming quantity, and subtracting incoming
+	in_transit residual into a much larger incoming quantity, and subtracting incoming
 	back out afterwards does not recover it. See ``allowed_qty`` below.
 	"""
 

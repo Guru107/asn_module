@@ -96,7 +96,9 @@ function show_asn_bulk_upload_dialog() {
 				fieldtype: "Attach",
 				label: __("CSV File"),
 				reqd: 1,
-				description: __("Use the same CSV template as the supplier portal bulk upload."),
+				description: __(
+					"Only the invoice number, order number and item code are needed. The rest is filled in from the order."
+				),
 			},
 			{
 				fieldname: "download_template",
@@ -105,7 +107,7 @@ function show_asn_bulk_upload_dialog() {
 				click: download_template,
 			},
 		],
-		primary_action_label: __("Create ASNs"),
+		primary_action_label: __("Create Draft ASNs"),
 		primary_action(values) {
 			dialog.disable_primary_action();
 			frappe.call({
@@ -123,13 +125,22 @@ function show_asn_bulk_upload_dialog() {
 							return `<a href="/app/asn/${encodeURIComponent(name)}">${escaped}</a>`;
 						})
 						.join(", ");
+					const warnings = (result.warnings || []).map(
+						(warning) => `<li>${frappe.utils.escape_html(warning)}</li>`
+					);
 					frappe.msgprint({
-						title: __("ASNs Created"),
-						indicator: "green",
-						message: __("Created {0} ASN(s): {1}", [
-							result.created_count || names.length,
-							links,
-						]),
+						title: __("Draft ASNs Created"),
+						indicator: warnings.length ? "orange" : "green",
+						message:
+							__("Created {0} draft ASN(s): {1}", [
+								result.created_count || names.length,
+								links,
+							]) +
+							(warnings.length
+								? `<br><br>${__("Check these on the drafts:")}<ul>${warnings.join(
+										""
+								  )}</ul>`
+								: ""),
 					});
 					dialog.hide();
 				},

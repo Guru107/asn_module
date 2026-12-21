@@ -62,7 +62,7 @@ context("ASN New portal nightly — 100 item PO flows", () => {
 		cy.location("pathname", { timeout: 20000 }).should("match", /\/asn\/asn-[^/]+$/i);
 	});
 
-	it("submits bulk ASN from a 100-line purchase order CSV", () => {
+	it("queues a bulk draft ASN from a 100-line purchase order CSV", () => {
 		const po = seededData.bulk_purchase_order;
 		const invoiceNo = "BULK-100-" + Date.now();
 		const invoiceDate = new Date().toISOString().slice(0, 10);
@@ -99,6 +99,6 @@ context("ASN New portal nightly — 100 item PO flows", () => {
 		cy.get("form#asn-bulk-upload-form button[type='submit']").click();
 		cy.get("#bulk-pane .alert.alert-success", { timeout: 20000 })
 			.should("be.visible")
-			.and("contain.text", "1 ASN(s) are queued");
+			.and("contain.text", "1 draft ASN(s) are queued");
 	});
 });

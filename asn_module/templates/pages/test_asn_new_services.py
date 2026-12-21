@@ -1,14 +1,20 @@
-from dataclasses import replace
 from types import SimpleNamespace
 from unittest.mock import patch
 
 import frappe
 from frappe.utils import add_days
 
-from asn_module.asn_module.doctype.asn.test_asn import _resolve_test_company, create_purchase_order
+from asn_module.asn_module.doctype.asn.test_asn import (
+	_over_receipt_allowance,
+	_resolve_test_company,
+	create_purchase_order,
+	make_test_asn,
+)
 from asn_module.templates.pages.asn_new_services import (
+	BULK_CSV_HEADERS,
 	ParsedBulkRow,
 	PortalValidationError,
+	bounded_warnings,
 	create_bulk_asns_for_supplier,
 	create_bulk_asns_job,
 	create_job_asn_for_supplier,
@@ -16,17 +22,14 @@ from asn_module.templates.pages.asn_new_services import (
 	error_entry,
 	fetch_purchase_order_items,
 	get_supplier_open_purchase_orders,
-	normalize_group_field,
-	normalize_group_value,
 	parse_bulk_csv_content,
 	parse_non_negative_rate,
 	parse_optional_non_negative_rate,
 	parse_positive_qty,
-	parse_required_supplier_invoice_amount,
 	validate_bulk_group_count,
 	validate_bulk_rows,
 	validate_invoice_group_consistency,
-	validate_invoice_group_single_purchase_order,
+	validate_invoice_group_single_order,
 	validate_qty_within_remaining,
 	validate_selected_purchase_orders,
 )
@@ -37,7 +40,6 @@ from asn_module.utils.test_setup import (
 	before_tests,
 	build_purchase_order_with_mandatory_fields,
 	disable_hsn_validation,
-	make_test_breach,
 )
 
 
@@ -96,37 +98,6 @@ class TestParseOptionalNonNegativeRate(IntegrationTestCase):
 
 	def test_valid_returns_float(self):
 		self.assertEqual(parse_optional_non_negative_rate("10", row_number=1, field="rate"), 10.0)
-
-
-class TestParseRequiredSupplierInvoiceAmount(IntegrationTestCase):
-	def test_valid(self):
-		self.assertEqual(parse_required_supplier_invoice_amount("250", row_number=1), 250.0)
-
-	def test_zero_raises_because_submit_would_refuse_it(self):
-		with self.assertRaises(PortalValidationError) as ctx:
-			parse_required_supplier_invoice_amount("0", row_number=1, invoice_no="INV-1")
-		error = ctx.exception.errors[0]
-		self.assertEqual((error["row_number"], error["invoice_no"]), (1, "INV-1"))
-		self.assertIn("must be greater than 0", error["message"])
-
-	def test_negative_raises(self):
-		with self.assertRaises(PortalValidationError):
-			parse_required_supplier_invoice_amount("-10", row_number=1)
-
-	def test_empty_raises(self):
-		with self.assertRaises(PortalValidationError):
-			parse_required_supplier_invoice_amount("", row_number=1)
-
-
-class TestNormalizeGroupValue(IntegrationTestCase):
-	def test_whitespace(self):
-		self.assertEqual(normalize_group_value("  hello  "), "hello")
-
-	def test_none(self):
-		self.assertEqual(normalize_group_value(None), "")
-
-	def test_normal(self):
-		self.assertEqual(normalize_group_value("hello"), "hello")
 
 
 class TestServiceUtilities(IntegrationTestCase):
@@ -194,20 +165,6 @@ class TestServiceUtilities(IntegrationTestCase):
 		self.assertEqual(remaining["POI-2"], 5)
 
 
-class TestNormalizeGroupField(IntegrationTestCase):
-	def test_supplier_invoice_amount_numeric(self):
-		result = normalize_group_field("supplier_invoice_amount", "100.00")
-		self.assertEqual(result, "100.0")
-
-	def test_supplier_invoice_amount_empty(self):
-		result = normalize_group_field("supplier_invoice_amount", "")
-		self.assertEqual(result, "")
-
-	def test_other_field(self):
-		result = normalize_group_field("lr_no", "  LR123  ")
-		self.assertEqual(result, "LR123")
-
-
 class TestEnforceBulkLimits(IntegrationTestCase):
 	def test_within_limit_ok(self):
 		rows = [SimpleNamespace()] * 10
@@ -271,8 +228,16 @@ class TestValidateInvoiceGroupConsistency(IntegrationTestCase):
 		with self.assertRaises(PortalValidationError):
 			validate_invoice_group_consistency("INV-1", rows)
 
+	def test_a_blank_value_does_not_disagree_whichever_row_has_it(self):
+		filled = {"vehicle_number": "MH12AB1234", "supplier_invoice_amount": 100.0}
+		blank = {"vehicle_number": "", "supplier_invoice_amount": 0.0}
+		for first, second in ((filled, blank), (blank, filled)):
+			validate_invoice_group_consistency(
+				"INV-1", [self._make_bulk_row(**first), self._make_bulk_row(row_number=2, **second)]
+			)
 
-class TestValidateInvoiceGroupSinglePurchaseOrder(IntegrationTestCase):
+
+class TestValidateInvoiceGroupSingleOrder(IntegrationTestCase):
 	def _make_bulk_row(self, **overrides):
 		defaults = dict(
 			row_number=1,
@@ -294,12 +259,12 @@ class TestValidateInvoiceGroupSinglePurchaseOrder(IntegrationTestCase):
 		defaults.update(overrides)
 		return ParsedBulkRow(**defaults)
 
-	def test_single_purchase_order_group_ok(self):
+	def test_single_order_group_ok(self):
 		rows = [
 			self._make_bulk_row(row_number=1, purchase_order="PO-001"),
 			self._make_bulk_row(row_number=2, purchase_order="PO-001", sr_no="2"),
 		]
-		validate_invoice_group_single_purchase_order("INV-1", rows)
+		validate_invoice_group_single_order("INV-1", rows)
 
 	def test_multiple_purchase_orders_in_group_raises(self):
 		rows = [
@@ -307,9 +272,9 @@ class TestValidateInvoiceGroupSinglePurchaseOrder(IntegrationTestCase):
 			self._make_bulk_row(row_number=2, purchase_order="PO-002"),
 		]
 		with self.assertRaises(PortalValidationError) as ctx:
-			validate_invoice_group_single_purchase_order("INV-1", rows)
+			validate_invoice_group_single_order("INV-1", rows)
 		messages = " ".join(error.get("message", "") for error in ctx.exception.errors)
-		self.assertIn("single Purchase Order", messages)
+		self.assertIn("must name a single order. Expected PO-001, found PO-002", messages)
 
 
 class TestValidateQtyWithinRemaining(IntegrationTestCase):
@@ -423,277 +388,288 @@ def _bulk_row(po, po_item, *, row_number, invoice_no, qty):
 	)
 
 
-class TestBulkUploadStockCap(IntegrationTestCase):
+class TestBulkCsvColumns(IntegrationTestCase):
+	def _errors(self, text: str) -> str:
+		with self.assertRaises(PortalValidationError) as raised:
+			parse_bulk_csv_content(text.encode())
+		return " ".join(error["message"] for error in raised.exception.errors)
+
+	def test_three_columns_in_any_order_are_enough(self):
+		rows = parse_bulk_csv_content(b"item_code,supplier_invoice_no,purchase_order\nITEM-1,INV-1,PO-1\n")
+
+		self.assertEqual(
+			rows,
+			[
+				ParsedBulkRow(
+					row_number=2,
+					supplier_invoice_no="INV-1",
+					supplier_invoice_date="",
+					expected_delivery_date="",
+					lr_no="",
+					lr_date="",
+					transporter_name="",
+					vehicle_number="",
+					driver_contact="",
+					supplier_invoice_amount=0.0,
+					purchase_order="PO-1",
+					sr_no="",
+					item_code="ITEM-1",
+					qty=None,
+					rate=None,
+				)
+			],
+		)
+
+	def test_unknown_repeated_and_missing_columns_are_named(self):
+		errors = self._errors("supplier_invoice_no,supplier_invoice_no,quantity,\nA,A,1,\n")
+		self.assertIn("Unknown CSV columns: quantity, (blank).", errors)
+		self.assertIn("Repeated CSV columns: supplier_invoice_no", errors)
+		self.assertIn("Missing CSV columns: item_code, purchase_order or subcontracting_order", errors)
+		self.assertIn("Missing CSV columns", self._errors(""))
+
+	def test_a_row_names_exactly_one_order(self):
+		header = "supplier_invoice_no,item_code,purchase_order,subcontracting_order\n"
+		self.assertIn(
+			"Row 2: Missing required fields: purchase_order or subcontracting_order.",
+			self._errors(header + "INV-1,ITEM-1,,\n"),
+		)
+		self.assertIn("not both", self._errors(header + "INV-1,ITEM-1,PO-1,SCO-1\n"))
+
+
+class TestSparseBulkUpload(IntegrationTestCase):
+	"""Rows with only an invoice, an order and an item, checked against real orders."""
+
 	@classmethod
 	def setUpClass(cls):
 		super().setUpClass()
 		before_tests()
 		disable_hsn_validation()
 
-	def _breach(self):
-		return make_test_breach()
-
-	def setUp(self):
-		self.po, self.supplier, self.po_item = _bulk_fixture()
-
-	def _one_group(self):
-		return [_bulk_row(self.po, self.po_item, row_number=1, invoice_no="CAP-INV-1", qty=1)]
-
-	def _two_groups_same_item(self):
-		return [
-			_bulk_row(self.po, self.po_item, row_number=1, invoice_no="CAP-INV-1", qty=1),
-			_bulk_row(self.po, self.po_item, row_number=2, invoice_no="CAP-INV-2", qty=1),
-		]
-
-	def test_a_refused_row_does_not_consume_remaining_qty_for_a_later_row(self):
-		"""Ordered 10. Row 6 is taken, row 9 is refused, and row 4 still fits in what is left."""
-		rows = [
-			_bulk_row(self.po, self.po_item, row_number=1, invoice_no="REM-INV-1", qty=6),
-			_bulk_row(self.po, self.po_item, row_number=2, invoice_no="REM-INV-2", qty=9),
-			_bulk_row(self.po, self.po_item, row_number=3, invoice_no="REM-INV-3", qty=4),
-		]
-		with (
-			patch(
-				"asn_module.templates.pages.asn_new_services.asn_rows_cap_check",
-				return_value=lambda *_args, **_kwargs: ([], {}),
-			),
-			self.assertRaises(PortalValidationError) as raised,
-		):
-			create_bulk_asns_for_supplier(supplier=self.supplier, rows=rows, insert_asn=lambda **kwargs: None)
-
-		messages = [error.get("message", "") for error in raised.exception.errors]
-		self.assertIn("Row 2: qty 9 exceeds remaining PO qty 4.0.", messages)
-		self.assertFalse(any(message.startswith("Row 3:") for message in messages))
-
-	def test_a_later_file_row_sees_what_an_earlier_row_took_across_invoices(self):
-		"""Ordered 10 on the second line. File order takes 6 before the earlier invoice's 5."""
-		po = build_purchase_order_with_mandatory_fields(
-			create_purchase_order,
-			tax_description="_Test ASN Bulk File Order Tax",
-			qty=10,
-			item_count=2,
-			unique_items=True,
+	def _po(self, **kwargs):
+		return build_purchase_order_with_mandatory_fields(
+			create_purchase_order, tax_description="_Test ASN Sparse Bulk Tax", **kwargs
 		)
-		first_line, second_line = po.items[0], po.items[1]
-		rows = [
-			_bulk_row(po, first_line, row_number=1, invoice_no="FILE-INV-A", qty=1),
-			_bulk_row(po, second_line, row_number=2, invoice_no="FILE-INV-B", qty=6),
-			_bulk_row(po, second_line, row_number=3, invoice_no="FILE-INV-A", qty=5),
-		]
-		rows[0] = replace(rows[0], supplier_invoice_amount=1000)
-		rows[2] = replace(rows[2], supplier_invoice_amount=1000)
-		with (
-			patch(
-				"asn_module.templates.pages.asn_new_services.asn_rows_cap_check",
-				return_value=lambda *_args, **_kwargs: ([], {}),
-			),
-			self.assertRaises(PortalValidationError) as raised,
-		):
-			create_bulk_asns_for_supplier(supplier=po.supplier, rows=rows, insert_asn=lambda **kwargs: None)
 
-		messages = [error.get("message", "") for error in raised.exception.errors]
-		self.assertIn("Row 3: qty 5 exceeds remaining PO qty 4.0.", messages)
-		self.assertFalse(any(message.startswith("Row 2:") for message in messages))
-
-	def test_a_stock_cap_refusal_does_not_consume_remaining_qty_for_a_later_row(self):
-		"""Ordered 10. Row 1 is refused by the Stock Cap, so row 2 is judged against 10."""
-		rows = [
-			_bulk_row(self.po, self.po_item, row_number=1, invoice_no="CAP-REM-1", qty=6),
-			_bulk_row(self.po, self.po_item, row_number=2, invoice_no="CAP-REM-2", qty=11),
-		]
-
-		def fake_breaches(payload_rows, exclude_asn_name=None, consumed=None):
-			if payload_rows and payload_rows[0]["idx"] == 1:
-				return [self._breach()], {}
-			return [], {}
-
-		with (
-			patch(
-				"asn_module.templates.pages.asn_new_services.asn_rows_cap_check",
-				return_value=fake_breaches,
-			),
-			self.assertRaises(PortalValidationError) as raised,
-		):
-			create_bulk_asns_for_supplier(supplier=self.supplier, rows=rows, insert_asn=lambda **kwargs: None)
-
-		messages = [error.get("message", "") for error in raised.exception.errors]
-		self.assertIn("Row 2: qty 11 exceeds remaining PO qty 10.0.", messages)
-		self.assertFalse(any("remaining PO qty 4" in message for message in messages))
-
-	def test_a_stock_cap_refusal_keeps_a_real_remaining_qty_error_on_the_same_invoice(self):
-		"""Ordered 10 on each line. The cap refuses the invoice, and the other line still exceeds 10."""
-		po = build_purchase_order_with_mandatory_fields(
-			create_purchase_order,
-			tax_description="_Test ASN Bulk Cap Remaining Tax",
-			qty=10,
-			item_count=2,
-			unique_items=True,
+	def _row(self, po, row_number: int, invoice_no: str, **values) -> ParsedBulkRow:
+		blank = dict.fromkeys(BULK_CSV_HEADERS, "")
+		blank.update(
+			row_number=row_number,
+			supplier_invoice_no=invoice_no,
+			supplier_invoice_amount=0.0,
+			purchase_order=po.name,
+			item_code=po.items[0].item_code,
+			qty=None,
+			rate=None,
 		)
-		capped_line, other_line = po.items[0], po.items[1]
-		rows = [
-			_bulk_row(po, capped_line, row_number=1, invoice_no="CAP-SAME-A", qty=6),
-			_bulk_row(po, other_line, row_number=2, invoice_no="CAP-SAME-A", qty=11),
-			_bulk_row(po, capped_line, row_number=3, invoice_no="CAP-SAME-B", qty=6),
-		]
-		rows[0] = replace(rows[0], supplier_invoice_amount=1000)
-		rows[1] = replace(rows[1], supplier_invoice_amount=1000)
+		blank.update(values)
+		return ParsedBulkRow(**blank)
 
-		def fake_breaches(payload_rows, exclude_asn_name=None, consumed=None):
-			if payload_rows and payload_rows[0]["idx"] == 1:
-				return [self._breach()], {}
-			return [], {}
+	def _validate(self, po, rows):
+		"""Each invoice's (sr_no, qty) pairs, and the warnings."""
+		sr_no = {line.name: line.idx for line in po.items}
+		payloads, warnings = validate_bulk_rows(po.supplier, rows)
+		return {
+			header["supplier_invoice_no"]: [(sr_no[i["purchase_order_item"]], i["qty"]) for i in items]
+			for header, items in payloads
+		}, warnings
 
-		with (
-			patch(
-				"asn_module.templates.pages.asn_new_services.asn_rows_cap_check",
-				return_value=fake_breaches,
-			),
-			self.assertRaises(PortalValidationError) as raised,
-		):
-			create_bulk_asns_for_supplier(supplier=po.supplier, rows=rows, insert_asn=lambda **kwargs: None)
+	def _errors(self, po, rows) -> list[str]:
+		with self.assertRaises(PortalValidationError) as raised:
+			validate_bulk_rows(po.supplier, rows)
+		return [error["message"] for error in raised.exception.errors]
 
-		messages = [error.get("message", "") for error in raised.exception.errors]
-		self.assertIn("Row 2: qty 11 exceeds remaining PO qty 10.0.", messages)
-		self.assertFalse(any(message.startswith("Row 3:") for message in messages))
+	def test_invoice_order_and_item_create_a_draft_filled_from_the_order(self):
+		po = self._po(qty=10, rate=500)
+		invoice_no = f"SPARSE-{po.name}"
+		csv = (
+			f"supplier_invoice_no,purchase_order,item_code\n{invoice_no},{po.name},{po.items[0].item_code}\n"
+		)
 
-	def test_breach_prevents_any_asn_from_being_created(self):
-		inserted = []
+		names, warnings = create_bulk_asns_for_supplier(po.supplier, parse_bulk_csv_content(csv.encode()))
 
-		def fake_insert(**kwargs):
-			inserted.append(kwargs)
-			return SimpleNamespace(name="ASN-TEST")
-
-		with patch(
-			"asn_module.templates.pages.asn_new_services.asn_rows_cap_check",
-			return_value=lambda *_args, **_kwargs: ([self._breach()], {}),
-		):
-			with self.assertRaises(PortalValidationError) as ctx:
-				create_bulk_asns_for_supplier(
-					supplier=self.supplier, rows=self._one_group(), insert_asn=fake_insert
-				)
-
-		self.assertEqual(inserted, [])
-		messages = " ".join(error.get("message", "") for error in ctx.exception.errors)
-		self.assertIn("WIDGET", messages)
-		self.assertIn("No ASNs created", messages)
-
-	def test_no_breach_allows_all_asns_to_be_created(self):
-		inserted = []
-
-		def fake_insert(**kwargs):
-			inserted.append(kwargs)
-			return SimpleNamespace(name=f"ASN-{len(inserted)}")
-
-		with patch(
-			"asn_module.templates.pages.asn_new_services.asn_rows_cap_check",
-			return_value=lambda *_args, **_kwargs: ([], {}),
-		):
-			names = create_bulk_asns_for_supplier(
-				supplier=self.supplier, rows=self._one_group(), insert_asn=fake_insert
-			)
-
-		self.assertEqual(len(names), len(inserted))
-		self.assertTrue(names)
-
-	def test_a_later_submit_failure_propagates_without_claiming_nothing_was_created(self):
-		"""Validation passed for both invoices. The second submit is refused. The refusal
-		propagates (the desk request rolls back), and it must not read as a validation failure.
-		"""
-
-		def insert_asn(**kwargs):
-			if kwargs["header"]["supplier_invoice_no"] == "CAP-INV-2":
-				raise PortalValidationError(
-					[error_entry(field="items_csv", message="Stock Cap Exceeded for WIDGET")]
-				)
-			return SimpleNamespace(name="ASN-0001")
-
-		with (
-			patch(
-				"asn_module.templates.pages.asn_new_services.asn_rows_cap_check",
-				return_value=lambda *_args, **_kwargs: ([], {}),
-			),
-			self.assertRaises(PortalValidationError) as raised,
-		):
-			create_bulk_asns_for_supplier(
-				supplier=self.supplier,
-				rows=self._two_groups_same_item(),
-				insert_asn=insert_asn,
-			)
-
-		messages = " ".join(error.get("message", "") for error in raised.exception.errors)
-		self.assertNotIn("No ASNs created", messages)
-		self.assertNotIn("ASN-0001", messages)
-
-	def test_consumed_headroom_is_carried_across_groups(self):
-		seen_consumed = []
-
-		def fake_breaches(payload_rows, exclude_asn_name=None, consumed=None):
-			seen_consumed.append(dict(consumed or {}))
-			return [], {("Mumbai", self.po_item.item_code): 1.0}
-
-		with patch(
-			"asn_module.templates.pages.asn_new_services.asn_rows_cap_check",
-			return_value=fake_breaches,
-		):
-			create_bulk_asns_for_supplier(
-				supplier=self.supplier,
-				rows=self._two_groups_same_item(),
-				insert_asn=lambda **kwargs: SimpleNamespace(name="ASN-X"),
-			)
-
-		self.assertGreaterEqual(len(seen_consumed), 2)
-		self.assertEqual(seen_consumed[0], {})
-		self.assertEqual(seen_consumed[1], {("Mumbai", self.po_item.item_code): 1.0})
-
-	def test_breaching_group_does_not_contribute_headroom_to_later_group(self):
-		"""A group that produces a breach must not have its ``accepted`` folded into
-		``consumed`` for the next group.
-
-		``accepted`` is evaluate()'s record of every filtered group's incoming quantity,
-		whether or not that particular group breached -- see evaluate()'s docstring. The
-		bulk loop must still only fold a group's ``accepted`` into ``consumed`` when that
-		group came back breach-free (mirrored here by returning a non-empty ``accepted``
-		alongside a breach for the first group). If it folded accepted in regardless, a
-		later group referencing the same item would be evaluated against inflated headroom
-		it never earned, and could be spuriously blamed for a breach that the earlier
-		(rejected) group actually caused.
-		"""
-		seen_consumed = []
-
-		def fake_breaches(payload_rows, exclude_asn_name=None, consumed=None):
-			seen_consumed.append(dict(consumed or {}))
-			if len(seen_consumed) == 1:
-				return [self._breach()], {("Mumbai", self.po_item.item_code): 1.0}
-			return [], {}
-
-		with patch(
-			"asn_module.templates.pages.asn_new_services.asn_rows_cap_check",
-			return_value=fake_breaches,
-		):
-			with self.assertRaises(PortalValidationError):
-				create_bulk_asns_for_supplier(
-					supplier=self.supplier,
-					rows=self._two_groups_same_item(),
-					insert_asn=lambda **kwargs: SimpleNamespace(name="ASN-X"),
-				)
-
-		self.assertEqual(len(seen_consumed), 2)
-		self.assertEqual(seen_consumed[0], {})
+		self.assertEqual((len(names), warnings), (1, []))
+		asn = frappe.get_doc("ASN", names[0])
+		self.assertEqual((asn.docstatus, asn.supplier_invoice_no), (0, invoice_no))
+		self.assertEqual((asn.supplier_invoice_amount, asn.vehicle_number or ""), (0, ""))
+		self.assertIsNone(asn.expected_delivery_date)
+		item, line = asn.items[0], po.items[0]
 		self.assertEqual(
-			seen_consumed[1],
-			{},
-			"the second group must not see headroom claimed by the first group's breaching rows",
+			(item.purchase_order_item, item.qty, item.uom, item.rate), (line.name, 10, line.uom, 500)
 		)
+
+	def test_a_subcontracting_order_row_creates_a_job_asn_draft(self):
+		from asn_module.handlers.tests.test_subcontracting import TestSubcontractingHandlers
+
+		sco = TestSubcontractingHandlers()._make_integration_subcontracting_order()
+		line = sco.items[0]
+		csv = f"supplier_invoice_no,subcontracting_order,item_code\nJOB-{sco.name},{sco.name},{line.item_code}\n"
+
+		names, warnings = create_bulk_asns_for_supplier(sco.supplier, parse_bulk_csv_content(csv.encode()))
+
+		self.assertEqual(warnings, [])
+		item = frappe.get_doc("ASN", names[0]).items[0]
+		self.assertEqual((item.subcontracting_order, item.subcontracting_order_item), (sco.name, line.name))
+		self.assertEqual((item.qty, item.uom, item.rate), (line.qty, line.stock_uom, line.rate))
+		self.assertFalse(item.purchase_order)
+
+	def test_a_subcontracted_purchase_order_error_names_its_subcontracting_order(self):
+		from asn_module.handlers.tests.test_subcontracting import TestSubcontractingHandlers
+
+		sco = TestSubcontractingHandlers()._make_integration_subcontracting_order()
+		frappe.db.set_value("Purchase Order", sco.purchase_order, "is_subcontracted", 1)
+		po = frappe.get_doc("Purchase Order", sco.purchase_order)
+
+		errors = self._errors(po, [self._row(po, 2, "SUB-1")])
+
+		self.assertIn(
+			f"{po.name} is subcontracted. Enter {sco.name} in the subcontracting_order column instead.",
+			errors,
+		)
+
+	def test_another_suppliers_subcontracting_order_is_refused(self):
+		from asn_module.handlers.tests.test_subcontracting import TestSubcontractingHandlers
+
+		sco = TestSubcontractingHandlers()._make_integration_subcontracting_order()
+		csv = (
+			f"supplier_invoice_no,subcontracting_order,item_code\nJOB-X,{sco.name},{sco.items[0].item_code}\n"
+		)
+		with self.assertRaises(PortalValidationError) as raised:
+			validate_bulk_rows("someone-else", parse_bulk_csv_content(csv.encode()))
+		self.assertIn("not open Subcontracting Orders of this supplier", str(raised.exception))
+
+	def test_a_repeated_item_becomes_one_row_with_quantity_0_and_the_first_rate(self):
+		po = self._po(qty=10)
+		rows = [
+			self._row(po, 2, "REP-1", qty=3.0, rate=11.0),
+			self._row(po, 3, "REP-1", qty=4.0, rate=22.0),
+		]
+
+		payloads, warnings = validate_bulk_rows(po.supplier, rows)
+
+		items = payloads[0][1]
+		self.assertEqual([(item["qty"], item["rate"]) for item in items], [(0, 11)])
+		self.assertEqual(len(warnings), 1)
+		self.assertIn("rows 2, 3 repeat item", warnings[0])
+
+	def test_sr_no_decides_which_repeats_are_separate_lines(self):
+		po = self._po(qty=10, item_count=3)
+		for sr_nos, expected, warning_count in (
+			(("1", "2"), [(1, 10), (2, 10)], 0),
+			(("2", "2"), [(2, 0)], 1),
+			(("1", ""), [(1, 0)], 1),
+			(("", "3"), [(3, 0)], 1),
+		):
+			with self.subTest(sr_nos=sr_nos):
+				rows = [self._row(po, idx + 2, "SR-1", sr_no=sr_no) for idx, sr_no in enumerate(sr_nos)]
+				quantities, warnings = self._validate(po, rows)
+				self.assertEqual((quantities["SR-1"], len(warnings)), (expected, warning_count))
+
+	def test_without_sr_no_the_first_line_with_quantity_left_is_used(self):
+		po = self._po(qty=10, item_count=2)
+		asn = make_test_asn(purchase_order=po, qty=10)
+		asn.items = asn.items[:1]
+		asn.insert(ignore_permissions=True)
+
+		self.assertEqual(self._validate(po, [self._row(po, 2, "FIRST-1")]), ({"FIRST-1": [(2, 10)]}, []))
+		# A named line with nothing left is kept with 0, because the item can still ship on the other one.
+		quantities, warnings = self._validate(po, [self._row(po, 2, "FIRST-1", sr_no="1")])
+		self.assertEqual(quantities, {"FIRST-1": [(1, 0)]})
+		self.assertIn("only 0.0 of item", warnings[0])
+
+	def test_stated_quantities_are_taken_before_a_blank_one_wherever_it_is(self):
+		po = self._po(qty=10)
+		rows = [self._row(po, 2, "BLANK-1"), self._row(po, 3, "STATED-1", qty=6.0)]
+
+		self.assertEqual(self._validate(po, rows), ({"BLANK-1": [(1, 4)], "STATED-1": [(1, 6)]}, []))
+
+	def test_too_large_a_quantity_becomes_0_with_a_warning_and_takes_nothing(self):
+		po = self._po(qty=10)
+		rows = [
+			self._row(po, 2, "OVER-1", qty=6.0),
+			self._row(po, 3, "OVER-2", qty=9.0),
+			self._row(po, 4, "OVER-3", qty=4.0),
+		]
+
+		quantities, warnings = self._validate(po, rows)
+
+		self.assertEqual(quantities, {"OVER-1": [(1, 6)], "OVER-2": [(1, 0)], "OVER-3": [(1, 4)]})
+		self.assertEqual(len(warnings), 1)
+		self.assertIn("Row 3: only 4.0 of item", warnings[0])
+
+	def test_an_item_with_nothing_left_or_not_on_the_order_refuses_the_file(self):
+		po = self._po(qty=10)
+		rows = [
+			self._row(po, 2, "NONE-1", qty=10.0),
+			self._row(po, 3, "NONE-2", qty=1.0),
+			self._row(po, 4, "NONE-3", item_code="NOT-THERE"),
+			self._row(po, 5, "NONE-4", sr_no="9"),
+		]
+
+		errors = self._errors(po, rows)
+
+		self.assertEqual(
+			errors,
+			[
+				f"Row 3: nothing is left to ship for item {po.items[0].item_code} on {po.name}.",
+				f"Row 4: item NOT-THERE is not on {po.name}.",
+				f"Row 5: {po.name} has no line with sr_no 9.",
+				"No ASNs created due to validation failures.",
+			],
+		)
+
+	def test_two_invoices_may_not_both_leave_the_same_quantity_blank(self):
+		po = self._po(qty=10)
+
+		errors = self._errors(po, [self._row(po, 2, "TWO-1"), self._row(po, 3, "TWO-2")])
+
+		self.assertEqual(len(errors), 3)
+		self.assertTrue(errors[0].startswith("Row 2: enter a qty. Another invoice also leaves it blank"))
+		self.assertTrue(errors[1].startswith("Row 3: enter a qty."))
+
+	def test_a_blank_quantity_never_uses_the_over_receipt_allowance(self):
+		po = self._po(qty=10)
+		with _over_receipt_allowance(item_code=po.items[0].item_code, item_allowance=20, stock_allowance=0):
+			self.assertEqual(self._validate(po, [self._row(po, 2, "AL-1")]), ({"AL-1": [(1, 10)]}, []))
+			self.assertEqual(
+				self._validate(po, [self._row(po, 2, "AL-1", qty=12.0)]), ({"AL-1": [(1, 12)]}, [])
+			)
+			# The order is used up and only the allowance is left, so a blank has nothing to take.
+			errors = self._errors(po, [self._row(po, 2, "AL-1", qty=10.0), self._row(po, 3, "AL-2")])
+			self.assertIn("Row 3: nothing is left to ship", errors[0])
+
+	def test_a_unit_price_line_needs_a_quantity(self):
+		po = self._po(qty=10)
+		frappe.db.set_value("Purchase Order", po.name, "has_unit_price_items", 1)
+		frappe.db.set_value("Purchase Order Item", po.items[0].name, "qty", 0)
+
+		errors = self._errors(po, [self._row(po, 2, "UNIT-1")])
+
+		self.assertIn("Row 2: enter a qty.", errors[0])
+		self.assertEqual(
+			self._validate(po, [self._row(po, 2, "UNIT-1", qty=7.0)]), ({"UNIT-1": [(1, 7)]}, [])
+		)
+
+	def test_the_header_takes_the_first_filled_value_of_the_invoices_rows(self):
+		po = self._po(qty=10, item_count=2)
+		rows = [
+			self._row(po, 2, "HEAD-1", sr_no="1"),
+			self._row(po, 3, "HEAD-1", sr_no="2", vehicle_number="MH12", supplier_invoice_amount=50.0),
+		]
+
+		payloads, _warnings = validate_bulk_rows(po.supplier, rows)
+
+		header = payloads[0][0]
+		self.assertEqual((header["vehicle_number"], header["supplier_invoice_amount"]), ("MH12", 50))
+
+	def test_a_long_warning_list_is_bounded(self):
+		with patch("asn_module.templates.pages.asn_new_services.MAX_BULK_ERRORS", 2):
+			self.assertEqual(bounded_warnings(["a", "b"]), ["a", "b"])
+			self.assertEqual(bounded_warnings(list("abcde")), ["a", "b", "3 more warnings are not shown."])
 
 
 def _bulk_cap_warehouse(name: str, *, company: str) -> str:
-	"""A second real Warehouse under ``company``, distinct from the one
-	build_purchase_order_with_mandatory_fields would otherwise default to, so a test can
-	control which one is a branch's registered cap warehouse and which one is not.
-
-	``company`` must be the same company create_purchase_order() resolves to (its default
-	is not necessarily whichever Company happens to sort first on this site) -- Purchase
-	Order validation rejects a warehouse under a different company outright.
+	"""A Warehouse under ``company``, the one create_purchase_order() resolves to: a Purchase Order
+	refuses a warehouse of another company.
 	"""
 	abbr = frappe.get_cached_value("Company", company, "abbr")
 	full_name = f"{name} - {abbr}"
@@ -705,15 +681,7 @@ def _bulk_cap_warehouse(name: str, *, company: str) -> str:
 
 
 class TestBulkUploadStockCapRealPipeline(IntegrationTestCase):
-	"""Exercises create_bulk_asns_for_supplier end to end against the real evaluate()/
-	fetch_cap_context() layer, without mocking breaches_for_asn_rows.
-
-	TestBulkUploadStockCap above mocks the cap check out entirely, so it cannot see bugs
-	in the plumbing between the bulk loop and the real cap-checking layer -- which is
-	exactly where both regressions covered here lived: the bulk loop crediting headroom
-	for a line the evaluator itself would have ignored, and a breach citing a synthetic
-	per-group position instead of the row's real CSV line number.
-	"""
+	"""A bulk upload against the real cap: drafts are created and the breach is reported."""
 
 	@classmethod
 	def setUpClass(cls):
@@ -753,16 +721,8 @@ class TestBulkUploadStockCapRealPipeline(IntegrationTestCase):
 		frappe.db.delete("ASN Stock Cap Warehouse")
 		frappe.db.delete("ASN Stock Cap Settings")
 
-		# Both warehouses are created explicitly, under the same company
-		# create_purchase_order() itself defaults to -- rather than letting one of them
-		# come from create_purchase_order's own "first Warehouse for this company"
-		# fallback (_ensure_warehouse()). That fallback has no explicit ordering, and once
-		# this class's own custom warehouse exists in the same uncommitted transaction, it
-		# can just as easily be the one that sorts first on a later test in this class --
-		# silently collapsing "cap" and "non-cap" onto the very same warehouse.
 		company = _resolve_test_company()
 		self.cap_warehouse = _bulk_cap_warehouse("_Test Bulk Real Cap WH", company=company)
-		self.non_cap_warehouse = _bulk_cap_warehouse("_Test Bulk Real NonCap WH", company=company)
 
 		frappe.get_doc(
 			{
@@ -784,64 +744,24 @@ class TestBulkUploadStockCapRealPipeline(IntegrationTestCase):
 		frappe.db.set_value("Purchase Order", po.name, "branch", self.branch)
 		return po
 
-	def test_line_in_non_cap_warehouse_does_not_consume_headroom_from_later_group(self):
-		"""Reproduces the finding precisely: an earlier invoice group's line lands in a
-		warehouse outside the branch's cap-warehouse list -- invisible to the rule -- and
-		must not consume headroom that a later group in the same upload actually needs.
-
-		Pre-fix, consumed_from_breach_free_rows summed every line of the first group
-		(including the one in the non-cap warehouse) with none of evaluate()'s filters
-		applied, so the second group's 50 units were wrongly evaluated against 90 units of
-		phantom headroom (90 + 50 = 140 > the cap of 100) and the whole upload was
-		rejected. This test fails against that code and passes once the bulk loop carries
-		forward evaluate()'s own ``accepted`` dict instead.
-		"""
-		po_non_cap = self._po(warehouse=self.non_cap_warehouse, qty=90)
-		po_cap = self._po(warehouse=self.cap_warehouse, qty=50)
-		self.assertEqual(po_non_cap.supplier, po_cap.supplier)
-
-		rows = [
-			_bulk_row(po_non_cap, po_non_cap.items[0], row_number=2, invoice_no="REAL-CAP-INV-1", qty=90),
-			_bulk_row(po_cap, po_cap.items[0], row_number=3, invoice_no="REAL-CAP-INV-2", qty=50),
-		]
-
-		names = create_bulk_asns_for_supplier(
-			supplier=po_non_cap.supplier,
-			rows=rows,
-			insert_asn=lambda **kwargs: SimpleNamespace(
-				name=f"ASN-REAL-{kwargs['header']['supplier_invoice_no']}"
-			),
-		)
-
-		self.assertEqual(len(names), 2)
-
-	def test_breach_error_reports_the_real_csv_row_number(self):
-		"""The reported row number must be the CSV row (ParsedBulkRow.row_number), not a
-		position within this invoice group. Pre-fix, _collect_stock_cap_errors built its
-		cap-check rows via ``enumerate(items, start=1)``, which restarts at 1 for every
-		invoice group regardless of where its rows actually sat in the uploaded CSV, and
-		omitted ``row_number=`` on the error_entry call entirely. This test fails against
-		that code (row_number is None, or the group-relative 1) and passes once the real
-		CSV row_number is threaded through.
-		"""
+	def test_a_stock_cap_breach_still_creates_the_draft_and_is_reported_once(self):
 		po = self._po(warehouse=self.cap_warehouse, qty=1000)
-		row = _bulk_row(po, po.items[0], row_number=9, invoice_no="REAL-CAP-INV-ROWNUM", qty=150)
+		row = _bulk_row(po, po.items[0], row_number=9, invoice_no=f"REAL-CAP-{po.name}", qty=150)
 
-		with self.assertRaises(PortalValidationError) as ctx:
-			create_bulk_asns_for_supplier(
-				supplier=po.supplier,
-				rows=[row],
-				insert_asn=lambda **kwargs: SimpleNamespace(name="ASN-REAL-ROWNUM"),
-			)
+		logged_before = frappe.get_message_log()
+		names, warnings = create_bulk_asns_for_supplier(po.supplier, [row])
 
-		row_numbers = [error.get("row_number") for error in ctx.exception.errors]
-		self.assertIn(9, row_numbers)
-		self.assertNotIn(1, row_numbers)
+		self.assertEqual(frappe.db.get_value("ASN Item", {"parent": names[0]}, "qty"), 150)
+		self.assertEqual(len(warnings), 1)
+		self.assertIn(f"Invoice REAL-CAP-{po.name}: Item {self.item_code}", warnings[0])
+		# The warning is in the result, so it must not also pop up once per draft.
+		self.assertEqual(frappe.get_message_log(), logged_before)
+		with self.assertRaises(frappe.ValidationError):
+			frappe.get_doc("ASN", names[0]).submit()
 
 	def test_validation_query_count_does_not_grow_with_row_count(self):
-		"""Every row after the first is over Remaining Qty, so the per-row Stock Cap check
-		runs for each one, and each row is its own invoice group, so the per-group check
-		does too. Neither may add queries per row (issue #137).
+		"""Every row after the first is over Remaining Qty and is its own invoice group.
+		Neither may add queries per row (issue #137).
 		"""
 		po = self._po(warehouse=self.cap_warehouse, qty=10)
 
@@ -850,11 +770,9 @@ class TestBulkUploadStockCapRealPipeline(IntegrationTestCase):
 				_bulk_row(po, po.items[0], row_number=idx + 2, invoice_no=f"QC-{count}-{idx}", qty=6)
 				for idx in range(count)
 			]
-			with (
-				patch.object(frappe.db, "sql", wraps=frappe.db.sql) as sql,
-				self.assertRaises(PortalValidationError),
-			):
-				validate_bulk_rows(po.supplier, rows)
+			with patch.object(frappe.db, "sql", wraps=frappe.db.sql) as sql:
+				_payloads, warnings = validate_bulk_rows(po.supplier, rows)
+			self.assertEqual(len(warnings), count - 1)
 			return sql.call_count
 
 		validation_queries(2)  # warm metadata and permission caches
@@ -862,11 +780,11 @@ class TestBulkUploadStockCapRealPipeline(IntegrationTestCase):
 
 
 class TestBulkRowFieldChecks(IntegrationTestCase):
-	def _line(self, *, invoice_no="INV-1", invoice_date=None, vehicle="MH12AB1234") -> bytes:
+	def _line(self, *, invoice_no="INV-1", invoice_date=None) -> bytes:
 		dates = _test_dates()
 		invoice_date = dates["supplier_invoice_date"] if invoice_date is None else invoice_date
 		return _bulk_csv_content(
-			f"{invoice_no},{invoice_date},{dates['expected_delivery_date']},,,,{vehicle},,250,PO-0001,1,ITEM-001,10,25"
+			f"{invoice_no},{invoice_date},{dates['expected_delivery_date']},,,,MH12AB1234,,250,PO-0001,1,ITEM-001,10,25"
 		)
 
 	def _first_error(self, content: bytes) -> dict:
@@ -874,18 +792,18 @@ class TestBulkRowFieldChecks(IntegrationTestCase):
 			parse_bulk_csv_content(content)
 		return ctx.exception.errors[0]
 
-	def test_blank_vehicle_number_is_a_row_error_with_invoice_no(self):
-		error = self._first_error(self._line(vehicle=""))
-		self.assertEqual(
-			(error["row_number"], error["invoice_no"], error["field"]), (2, "INV-1", "vehicle_number")
-		)
-
 	def test_unreadable_invoice_date_is_a_row_error(self):
 		for bad in ("soon", "2026-13-45"):
 			error = self._first_error(self._line(invoice_date=bad))
 			self.assertEqual((error["row_number"], error["field"]), (2, "supplier_invoice_date"))
 			self.assertEqual(error["invoice_no"], "INV-1")
 			self.assertEqual(frappe.local.message_log, [])
+
+	def test_an_unreadable_delivery_or_lr_date_is_a_row_error(self):
+		for field in ("expected_delivery_date", "lr_date"):
+			content = f"supplier_invoice_no,purchase_order,item_code,{field}\nINV-1,PO-1,ITEM-1,soon\n"
+			error = self._first_error(content.encode())
+			self.assertEqual((error["row_number"], error["field"]), (2, field))
 
 	def test_invoice_date_is_normalised_to_iso(self):
 		rows = parse_bulk_csv_content(self._line(invoice_date="31/12/2026"))
@@ -937,14 +855,14 @@ class TestBulkUploadJob(IntegrationTestCase):
 	def _run(self, insert_side_effect):
 		with (
 			patch(
-				"asn_module.templates.pages.asn_new_services.insert_and_submit_asn",
+				"asn_module.templates.pages.asn_new_services.save_draft_asn",
 				side_effect=insert_side_effect,
 			),
 			patch("asn_module.templates.pages.asn_new_services.frappe.sendmail") as sendmail,
 			# The job commits each ASN; a real commit would break the test's rollback.
 			patch.object(frappe.db, "commit") as commit,
 		):
-			create_bulk_asns_job("Supp-001", self.PAYLOADS, "Administrator")
+			create_bulk_asns_job("Supp-001", self.PAYLOADS, "Administrator", ["<b>row 2</b>"])
 		sendmail.assert_called_once()
 		self.commits = commit.call_count
 		return sendmail.call_args.kwargs
@@ -954,10 +872,11 @@ class TestBulkUploadJob(IntegrationTestCase):
 
 		self.assertEqual(self.commits, 2)
 		self.assertEqual(mail["recipients"], [frappe.db.get_value("User", "Administrator", "email")])
-		self.assertIn("ASN-J1, ASN-J2", mail["message"])
+		self.assertIn("Created 2 draft ASN(s): ASN-J1, ASN-J2", mail["message"])
+		self.assertIn("&lt;b&gt;row 2&lt;/b&gt;", mail["message"])
 		self.assertEqual(mail["subject"], "Bulk ASN upload finished")
 
-	def test_a_refused_submit_keeps_earlier_asns_and_emails_the_escaped_reason(self):
+	def test_a_refused_draft_keeps_earlier_asns_and_emails_the_escaped_reason(self):
 		refusal = PortalValidationError([error_entry(field="items_csv", message="<b>Stock Cap</b>")])
 		with patch.object(frappe.db, "rollback") as rollback:
 			mail = self._run([SimpleNamespace(name="ASN-J1"), refusal])
@@ -967,6 +886,19 @@ class TestBulkUploadJob(IntegrationTestCase):
 		self.assertIn("ASN-J1", mail["message"])
 		self.assertIn("&lt;b&gt;Stock Cap&lt;/b&gt;", mail["message"])
 		self.assertEqual(mail["subject"], "Bulk ASN upload stopped")
+
+	def test_a_controller_refusal_is_undone_and_emailed_with_its_reason(self):
+		refusal = frappe.ValidationError("Rows 1: Shipped qty 5 exceeds remaining PO qty 0")
+		with (
+			patch.object(frappe.db, "rollback") as rollback,
+			patch("asn_module.templates.pages.asn_new_services.frappe.log_error") as log_error,
+		):
+			mail = self._run([SimpleNamespace(name="ASN-J1"), refusal])
+
+		rollback.assert_called_once_with()
+		log_error.assert_not_called()
+		self.assertEqual(self.commits, 1)
+		self.assertIn("Invoice JOB-INV-2: Rows 1: Shipped qty 5 exceeds", mail["message"])
 
 	def test_an_unexpected_error_rolls_back_logs_and_emails(self):
 		with (
@@ -979,7 +911,7 @@ class TestBulkUploadJob(IntegrationTestCase):
 		rollback.assert_called_once_with()
 		log_error.assert_called_once()
 		self.assertEqual(self.commits, 1)
-		self.assertIn("Created and submitted 1 ASN(s): ASN-J1", mail["message"])
+		self.assertIn("Created 1 draft ASN(s): ASN-J1", mail["message"])
 		self.assertIn("Invoice JOB-INV-2: ASN creation failed unexpectedly", mail["message"])
 		self.assertEqual(mail["subject"], "Bulk ASN upload stopped")
 
@@ -999,7 +931,7 @@ class TestBulkUploadJob(IntegrationTestCase):
 
 		with (
 			patch("asn_module.templates.pages.asn_new_services.frappe.sendmail") as sendmail,
-			patch("asn_module.templates.pages.asn_new_services.insert_and_submit_asn") as insert,
+			patch("asn_module.templates.pages.asn_new_services.save_draft_asn") as insert,
 			patch.object(frappe.db, "get_value", side_effect=get_value),
 			patch.object(frappe.db, "commit"),
 		):
@@ -1051,9 +983,6 @@ class TestNonNumericBulkValues(IntegrationTestCase):
 			with self.assertRaises(PortalValidationError) as ctx:
 				fn("x", row_number=2, **kwargs)
 			self.assertIn("is not a number", ctx.exception.errors[0]["message"])
-		with self.assertRaises(PortalValidationError) as ctx:
-			parse_required_supplier_invoice_amount("abc", row_number=2)
-		self.assertIn("Row 2: supplier_invoice_amount is not a number", ctx.exception.errors[0]["message"])
 
 	def test_real_zero_and_thousands_still_parse(self):
 		self.assertEqual(parse_non_negative_rate("0.00", row_number=1, field="rate"), 0.0)

@@ -92,10 +92,6 @@ _Avoid_: current stock, available stock, actual qty
 A single (branch, item) pair whose Projected Stock exceeds its Maximum Stock. Breaches warn on save and block on submit.
 _Avoid_: violation, error, cap failure
 
-**Consumed Headroom**:
-Cap capacity already claimed by earlier ASNs within the same bulk upload, carried forward so one upload cannot drive an item past its Maximum Stock across several ASNs.
-_Avoid_: running total, reserved capacity
-
 **Allowed Qty**:
 The largest additional quantity a line may declare without causing a Breach. The only cap-derived figure disclosed to suppliers; On Hand, In Transit Qty, and Maximum Stock are never shown outside the desk.
 _Avoid_: headroom, remaining capacity, available qty

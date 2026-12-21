@@ -27,27 +27,13 @@ def _group_conversion_factor(group: list[Line]) -> float:
 	return 0.0
 
 
-def evaluate(
-	lines: list[Line],
-	context: CapContext,
-	consumed: dict[tuple[str, str], float] | None = None,
-) -> tuple[list[Breach], dict[tuple[str, str], float]]:
+def evaluate(lines: list[Line], context: CapContext) -> list[Breach]:
 	"""Decide which (branch, item) groups exceed their maximum.
 
 	Every skip here is a documented fail-open rule from the spec. Quantities are compared
 	at the Float precision Frappe uses for fields that do not set their own, so a binary
 	sum such as 1.1 + 2.2 still counts as the cap 3.3.
-
-	Returns ``(breaches, accepted)``. ``accepted`` is the incoming quantity, keyed by
-	(branch, item_code), for every group that survived the same filters used to decide
-	breaches -- the cap-warehouse membership test, the cap-is-set test, and the
-	non-positive-qty filter -- regardless of whether that group itself breached. Callers
-	that carry headroom forward across several evaluations (the bulk upload loop) must
-	reuse this dict rather than re-deriving it, so the filter rule lives in exactly one
-	place. A caller that only wants a breach-free group's contribution should check
-	``breaches`` itself before folding ``accepted`` in.
 	"""
-	consumed = consumed or {}
 	grouped: dict[tuple[str, str], list[Line]] = {}
 
 	for line in lines:
@@ -62,17 +48,15 @@ def evaluate(
 		grouped.setdefault((line.branch, line.item_code), []).append(line)
 
 	breaches = []
-	accepted: dict[tuple[str, str], float] = {}
 	for (branch, item_code), group in grouped.items():
 		cap = _as_float(context.max_stock.get((branch, item_code)))
 		on_hand = _as_float(context.on_hand.get((branch, item_code)))
 		in_transit = _as_float(context.in_transit.get((branch, item_code)))
 		incoming = sum(_as_float(line.stock_qty) for line in group)
-		accepted[(branch, item_code)] = incoming
 		# Everything counted against the cap except this document's own incoming qty.
 		# Stored on the Breach as `baseline` so allowed_qty can use it directly instead
 		# of re-deriving it by subtracting incoming back out of projected.
-		baseline = on_hand + in_transit + _as_float(consumed.get((branch, item_code)))
+		baseline = on_hand + in_transit
 		projected = baseline + incoming
 
 		if flt_qty(projected) <= flt_qty(cap):
@@ -93,4 +77,4 @@ def evaluate(
 			)
 		)
 
-	return sorted(breaches, key=lambda breach: (breach.branch, breach.item_code)), accepted
+	return sorted(breaches, key=lambda breach: (breach.branch, breach.item_code))

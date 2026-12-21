@@ -13,8 +13,8 @@ from asn_module.qr_engine.scan_codes import normalize_scan_code
 from asn_module.templates.pages.asn_new_services import (
 	ParsedBulkRow,
 	PortalValidationError,
-	create_bulk_asns_for_supplier,
 	fetch_purchase_order_items,
+	validate_bulk_rows,
 )
 from asn_module.tests.compat import IntegrationTestCase
 from asn_module.tests.financial_year_dates import get_fiscal_year_test_dates
@@ -1130,19 +1130,13 @@ class TestRemainingQtyAfterReturn(IntegrationTestCase):
 				self._bulk_row(po, row_number=2, invoice_no="ALLOW-1", qty=20, dates=dates),
 				self._bulk_row(po, row_number=3, invoice_no="ALLOW-2", qty=1, dates=dates),
 			]
-			with (
-				patch(
-					"asn_module.templates.pages.asn_new_services.asn_rows_cap_check",
-					return_value=lambda *_args, **_kwargs: ([], {}),
-				),
-				self.assertRaises(PortalValidationError) as raised,
-			):
-				create_bulk_asns_for_supplier(
-					supplier=po.supplier, rows=rows, insert_asn=lambda **kwargs: None
-				)
+			with self.assertRaises(PortalValidationError) as raised:
+				validate_bulk_rows(po.supplier, rows)
 
 		messages = [error.get("message", "") for error in raised.exception.errors]
-		self.assertIn("Row 3: qty 1 exceeds remaining PO qty 0.0.", messages)
+		self.assertIn(
+			f"Row 3: nothing is left to ship for item {po.items[0].item_code} on {po.name}.", messages
+		)
 		self.assertFalse(any(message.startswith("Row 2:") for message in messages))
 
 	def test_shipped_qty_within_the_overflow_tolerance_is_allowed_and_past_it_is_refused(self):
@@ -1651,18 +1645,11 @@ class TestRemainingQtyAfterReturn(IntegrationTestCase):
 			self._bulk_row(po, row_number=2, invoice_no="REM-RET-2", qty=5, dates=dates),
 			self._bulk_row(po, row_number=3, invoice_no="REM-RET-3", qty=4, dates=dates),
 		]
-		with (
-			patch(
-				"asn_module.templates.pages.asn_new_services.asn_rows_cap_check",
-				return_value=lambda *_args, **_kwargs: ([], {}),
-			),
-			self.assertRaises(PortalValidationError) as raised,
-		):
-			create_bulk_asns_for_supplier(supplier=po.supplier, rows=rows, insert_asn=lambda **kwargs: None)
+		payloads, warnings = validate_bulk_rows(po.supplier, rows)
 
-		messages = [error.get("message", "") for error in raised.exception.errors]
-		self.assertIn("Row 2: qty 5 exceeds remaining PO qty 4.0.", messages)
-		self.assertFalse(any(message.startswith("Row 3:") for message in messages))
+		self.assertEqual([items[0]["qty"] for _header, items in payloads], [6, 0, 4])
+		self.assertEqual(len(warnings), 1)
+		self.assertIn("Row 2: only 4.0 of item", warnings[0])
 
 	def _submitted_purchase_order(self, *, qty: float, item_code: str | None = None):
 		return build_purchase_order_with_mandatory_fields(

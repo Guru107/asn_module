@@ -10,12 +10,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - Suppliers can delete their own draft ASNs on the portal, which frees the quantity and the supplier invoice number.
+- ASN bulk upload needs only the supplier invoice number, the order number and the item code. UOM, rate and quantity come from the order. Other columns can be blank or left out, in any order. Files made from the old template still work.
+- ASN bulk upload accepts Subcontracting Orders, in the new `subcontracting_order` column.
 
 ### Changed
 
 - An ASN can be saved as a draft without a vehicle number. Submit still requires it.
-- An ASN with a supplier invoice amount of 0 can no longer be submitted. Bulk upload refuses such a row before it creates any ASN.
+- An ASN with a supplier invoice amount of 0 can no longer be submitted.
 - The portal ASN list shows all of the supplier's drafts first, then their newest 50 other ASNs.
+- ASN bulk upload creates draft ASNs to review and submit, on the portal and the desk. It no longer submits them.
+- An item repeated in one invoice, or a quantity larger than what is left on the order line, no longer refuses the bulk upload. The draft gets one line with quantity 0 and the upload shows a warning.
+- A stock cap breach no longer refuses a bulk upload. The result (the email on the portal, the dialog on the desk) shows a warning, and submitting the draft is still blocked.
 
 ## [1.2.0] - 2026-12-21
 
