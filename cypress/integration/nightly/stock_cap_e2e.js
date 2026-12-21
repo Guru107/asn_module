@@ -60,7 +60,15 @@ context("ASN stock cap", { testIsolation: false }, () => {
 
 	const fillItemQty = (qty) => {
 		cy.fill_field("purchase_order", seeded.purchase_order, "Link");
-		cy.fill_field("qty", qty, "Float");
+		cy.get_field("purchase_order", "Link").focus().blur();
+		// Picking the order loads its line into this row, quantity included. Typing the
+		// quantity before that lands mixes the two values.
+		cy.window()
+			.its("cur_frm.doc.items.0.item_code", { timeout: 20000 })
+			.should("eq", seeded.item_code);
+		cy.get_field("qty", "Float").clear();
+		cy.fill_field("qty", qty, "Float").focus().blur();
+		cy.window().its("cur_frm.doc.items.0.qty").should("eq", qty);
 	};
 
 	const waitForDeskUnfrozen = () => {
@@ -86,21 +94,6 @@ context("ASN stock cap", { testIsolation: false }, () => {
 		cy.window().its("cur_frm.doc.docstatus", { timeout: 20000 }).should("eq", 1);
 	};
 
-	const dismissSupplierClearConfirm = () => {
-		cy.get("body").then(($body) => {
-			if (!$body.find(".modal:visible").length) {
-				return;
-			}
-			cy.get(".modal:visible", { timeout: 15000 }).should(
-				"contain",
-				"Changing supplier will clear all items"
-			);
-			clickVisibleModalYes();
-			cy.get(".modal:visible").should("not.exist");
-			cy.window().its("cur_frm.doc.supplier").should("eq", seeded.supplier);
-		});
-	};
-
 	const newAsnWithQty = (qty) => {
 		cy.visit(route("Form/ASN/new"), { failOnStatusCode: false });
 		cy.get(".form-layout", { timeout: 20000 }).should("exist");
@@ -110,24 +103,12 @@ context("ASN stock cap", { testIsolation: false }, () => {
 		// field to blur/commit and wait for the model to actually reflect it.
 		cy.get('[data-fieldname="supplier"] input').focus().blur();
 		cy.window().its("cur_frm.doc.supplier", { timeout: 15000 }).should("eq", seeded.supplier);
-		// Every new ASN starts with one empty row already in the "items" table: it is
-		// a mandatory (reqd) Table field, and Frappe seeds mandatory child tables with
-		// a blank row for every new document (frappe.model.create_mandatory_children,
-		// see apps/frappe/frappe/public/js/frappe/model/create_new.js). Because of that
-		// placeholder row, asn.js's `supplier(frm)` handler (asn.js:41-58) pops its
-		// "Changing supplier will clear all items. Continue?" confirm the first time
-		// supplier is set on a new document too, not just on a genuine re-selection.
-		// The trigger that opens it is queued via frappe.run_serially, so it can land a
-		// tick or two after `cur_frm.doc.supplier` above already reads correctly. Handle
-		// it if/when it shows up: there is nothing real to lose, since the only row is
-		// the untouched placeholder. Accepting clears the table, so re-add a fresh row.
-		// Give the deferred trigger a moment to actually run before checking for it.
-		cy.wait(800);
-		dismissSupplierClearConfirm();
 		waitForDeskUnfrozen();
-		cy.get('[data-fieldname="items"] .grid-add-row', { timeout: 20000 }).click();
+		// A new ASN starts with one blank item row. Fill that one: a row added below it
+		// leaves row 1 blank, and Save then stops on its mandatory fields.
+		cy.get('[data-fieldname="items"] .grid-row[data-idx="1"] .btn-open-row').click();
 		fillItemQty(qty);
-		// Adding a row opens it directly in the full "Editing Row" grid-form overlay
+		// The row is open in the full "Editing Row" grid-form overlay
 		// (grid_row_form.js), which covers the form's own Save/Submit buttons. Collapse
 		// it back to the compact grid view before interacting with the page toolbar.
 		cy.get(".grid-collapse-row:visible").click();
