@@ -598,7 +598,8 @@ def seed_stock_cap_context():
 	po = build_purchase_order_with_mandatory_fields(
 		create_purchase_order,
 		tax_description="asn_module stock cap e2e",
-		qty=10,
+		# Keeps every quantity below whole, since the item's UOM may refuse fractions.
+		qty=20,
 		supplier=supplier.name,
 		item_code=item_code,
 		warehouse=warehouse,
