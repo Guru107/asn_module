@@ -177,6 +177,7 @@ class TestASNPortalPage(IntegrationTestCase):
 			patch(
 				"asn_module.templates.pages.asn.frappe.get_all",
 				side_effect=[
+					[],
 					asn_rows,
 					[],
 					# One row per ASN Item, which is what the real query now returns.
@@ -196,10 +197,10 @@ class TestASNPortalPage(IntegrationTestCase):
 		self.assertEqual(context.asn_list[0].total_items, 2)
 		self.assertTrue(context.asn_list[0].can_cancel_portal)
 		self.assertFalse(context.asn_list[0].can_delete_portal)
-		self.assertEqual(get_all.call_count, 3)
+		self.assertEqual(get_all.call_count, 4)
 		self.assertIn("route", get_all.call_args_list[0].kwargs["fields"])
-		self.assertIn("docstatus", get_all.call_args_list[1].kwargs["fields"])
-		self.assertEqual(get_all.call_args_list[2].kwargs["fields"], ["parent"])
+		self.assertIn("docstatus", get_all.call_args_list[2].kwargs["fields"])
+		self.assertEqual(get_all.call_args_list[3].kwargs["fields"], ["parent"])
 
 	def test_get_context_returns_empty_list_when_user_has_no_supplier(self):
 		context = SimpleNamespace()
@@ -238,6 +239,7 @@ class TestASNPortalPage(IntegrationTestCase):
 			patch(
 				"asn_module.templates.pages.asn.frappe.get_all",
 				side_effect=[
+					[],
 					asn_rows,
 					[frappe._dict({"asn": "ASN-0001", "docstatus": 1})],
 					[frappe._dict({"parent": "ASN-0001", "total_items": 1})],
@@ -273,6 +275,7 @@ class TestASNPortalPage(IntegrationTestCase):
 			patch(
 				"asn_module.templates.pages.asn.frappe.get_all",
 				side_effect=[
+					[],
 					asn_rows,
 					[],
 					[frappe._dict({"parent": "ASN-0009", "total_items": 1})],
@@ -309,6 +312,7 @@ class TestASNPortalPage(IntegrationTestCase):
 			patch(
 				"asn_module.templates.pages.asn.frappe.get_all",
 				side_effect=[
+					[],
 					asn_rows,
 					[frappe._dict({"asn": "ASN-0008", "docstatus": 2})],
 					[frappe._dict({"parent": "ASN-0008", "total_items": 1})],
@@ -426,7 +430,7 @@ class TestASNPortalPage(IntegrationTestCase):
 		):
 			delete_portal_asn("ASN-0001")
 
-	def test_delete_portal_asn_rejects_non_cancelled_docstatus(self):
+	def test_delete_portal_asn_rejects_a_submitted_asn(self):
 		doc = SimpleNamespace(supplier="Supp-001", docstatus=1, name="ASN-0001")
 		with (
 			patch(

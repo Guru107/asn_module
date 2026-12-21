@@ -12,4 +12,4 @@ Some sites record the vehicle at the gate before a receipt; others create the re
 
 ## Consequences
 
-The ASN action stays usable after a successful scan, so a later scan reopens the Gate Pass or the draft receipt already created for that notice. An ASN cannot be saved without a vehicle number, because a Gate Pass requires one. A Job ASN is raised from the supplier portal against one Subcontracting Order. The Purchase Receipt created from the Gate Pass still carries the ASN, so the Purchase Invoice scan is unchanged.
+The ASN action stays usable after a successful scan, so a later scan reopens the Gate Pass or the draft receipt already created for that notice. An ASN cannot be submitted without a vehicle number, because a Gate Pass requires one. A Draft ASN may be saved without it: only a submitted ASN has a code to scan. A Job ASN is raised from the supplier portal against one Subcontracting Order. The Purchase Receipt created from the Gate Pass still carries the ASN, so the Purchase Invoice scan is unchanged.

@@ -57,6 +57,7 @@ context("ASN New portal nightly — 100 item PO flows", () => {
 			cy.wrap($input).clear().type("10");
 		});
 		cy.fill_portal_asn_vehicle();
+		cy.get("form#single-asn-form input[name='supplier_invoice_amount']").clear().type("20");
 		cy.get("button[form='single-asn-form']").click();
 		cy.location("pathname", { timeout: 20000 }).should("match", /\/asn\/asn-[^/]+$/i);
 	});

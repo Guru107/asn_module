@@ -31,7 +31,7 @@ Cypress.Commands.add("call_api", (method, args = {}) => {
 		});
 });
 
-/** Vehicle Number is mandatory on ASN validate(); portal nightly specs must set it before Save. */
+/** Vehicle Number is mandatory on ASN submit; a draft saved without it stays on the form as incomplete. */
 Cypress.Commands.add("fill_portal_asn_vehicle", () => {
 	cy.get("form#single-asn-form input[name='vehicle_number']", { timeout: 20000 })
 		.clear()

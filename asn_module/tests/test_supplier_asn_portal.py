@@ -43,11 +43,13 @@ class TestSupplierAsnPortal(IntegrationTestCase):
 
 	def test_asn_eligible_for_supplier_portal_delete(self):
 		cancelled = SimpleNamespace(docstatus=2, name="ASN-1")
+		draft = SimpleNamespace(docstatus=0, name="ASN-3")
 		with patch(
 			"asn_module.supplier_asn_portal.purchase_receipt_exists_for_asn",
 			return_value=False,
 		):
 			self.assertTrue(asn_eligible_for_supplier_portal_delete(cancelled))
+			self.assertTrue(asn_eligible_for_supplier_portal_delete(draft))
 		with patch(
 			"asn_module.supplier_asn_portal.purchase_receipt_exists_for_asn",
 			return_value=True,

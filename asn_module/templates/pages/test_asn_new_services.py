@@ -102,8 +102,12 @@ class TestParseRequiredSupplierInvoiceAmount(IntegrationTestCase):
 	def test_valid(self):
 		self.assertEqual(parse_required_supplier_invoice_amount("250", row_number=1), 250.0)
 
-	def test_zero_ok(self):
-		self.assertEqual(parse_required_supplier_invoice_amount("0", row_number=1), 0.0)
+	def test_zero_raises_because_submit_would_refuse_it(self):
+		with self.assertRaises(PortalValidationError) as ctx:
+			parse_required_supplier_invoice_amount("0", row_number=1, invoice_no="INV-1")
+		error = ctx.exception.errors[0]
+		self.assertEqual((error["row_number"], error["invoice_no"]), (1, "INV-1"))
+		self.assertIn("must be greater than 0", error["message"])
 
 	def test_negative_raises(self):
 		with self.assertRaises(PortalValidationError):

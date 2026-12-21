@@ -408,8 +408,17 @@ def parse_required_supplier_invoice_amount(
 				)
 			]
 		)
-	return parse_non_negative_rate(
+	amount = parse_non_negative_rate(
 		raw, row_number=row_number, field="supplier_invoice_amount", invoice_no=invoice_no
+	)
+	if amount > 0:
+		return amount
+	# Bulk upload submits, and submit refuses 0: report it here, before any ASN is created.
+	raise _row_error(
+		row_number,
+		"supplier_invoice_amount",
+		invoice_no,
+		_("Row {0}: supplier_invoice_amount must be greater than 0.").format(row_number),
 	)
 
 

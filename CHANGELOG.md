@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Suppliers can delete their own draft ASNs on the portal, which frees the quantity and the supplier invoice number.
+
+### Changed
+
+- An ASN can be saved as a draft without a vehicle number. Submit still requires it.
+- An ASN with a supplier invoice amount of 0 can no longer be submitted. Bulk upload refuses such a row before it creates any ASN.
+- The portal ASN list shows all of the supplier's drafts first, then their newest 50 other ASNs.
+
 ## [1.2.0] - 2026-12-21
 
 ### Added

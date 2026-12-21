@@ -44,7 +44,7 @@ Create these users. Give each one only the roles listed.
 
 To link a portal user to a supplier: open the Supplier, go to the **Portal Users** tab, add the user in **Supplier Portal Users**, and save. ERPNext adds the **Supplier** role on save. A Contact link alone is not enough: the app finds the supplier only from this table.
 
-Portal drafts hold back Remaining Qty on their PO lines, and a supplier cannot delete a draft from the portal. Where a step says "no items", save the header only, or later quantities will not match.
+Portal drafts hold back Remaining Qty on their PO lines until they are deleted. Where a step says "no items", save the header only, or later quantities will not match.
 
 Bulk upload runs on the `long` queue, so a worker must be running for section 3.5.
 
@@ -110,7 +110,10 @@ Log in as `supplier.a@test`.
 | # | Steps | Expected | Result |
 |---|-------|----------|--------|
 | 3-5 | On `/asn_new`, set Purchase Order **PO-1**. Fill Supplier Invoice No `INV-A-001`, Invoice date, Invoice amount, Vehicle number `MH12AB1234`, Expected delivery, LR No/Date, Transporter, Driver contact. Under **Invoice Items** tick ITEM-A and ITEM-B (the Qty box starts empty) and type qty 60 and 50. Click **Save** | Redirects to `/asn/<name>` with a **Draft** indicator. **Edit** and **Submit** are offered. A draft has no Delete | |
-| 3-6 | Start a new ASN on PO-1 but leave **Vehicle number** empty. Save | Under "Please fix the following errors:": "Vehicle Number is required." Form keeps what you typed. Nothing is saved | |
+| 3-6 | Start a new ASN on PO-3, ITEM-A qty 1, invoice `INV-A-NOVEH`, but leave **Vehicle number** and **Invoice amount** empty. Save | Draft is saved and you stay on `/asn_new?asn_name=<name>` with a Draft indicator | |
+| 3-6a | Open that draft from `/asn`. Click **Submit**, then Edit, enter an amount, Save, and Submit again | First "Supplier Invoice Amount must be greater than 0.", then "Vehicle Number is required." It stays a draft both times | |
+| 3-6b | Click **Delete this notice** on that draft | Confirm: "Permanently delete this ASN? This cannot be undone." On confirm, back to `/asn`, the draft is gone, and `INV-A-NOVEH` can be used again | |
+| 3-6c | Look at `/asn` with at least one draft and one submitted ASN newer than it | Every draft is listed first with a **Delete** button; the newest 50 other ASNs follow | |
 | 3-7 | New ASN: fill the header but leave **Supplier Invoice No** empty and tick **no items**. Save | Draft is saved and you stay on `/asn_new?asn_name=<name>`; the title shows the name and a Draft indicator | |
 | 3-8 | On that draft set Supplier Invoice No to `INV-A-001` (used in 3-5). Save | "Supplier invoice number INV-A-001 is already used on another notice. Use a different number, or cancel that notice from your ASN list if it is still submitted and no purchase receipt has been created yet." | |
 | 3-8a | Open the 3-7 draft from `/asn`, click **Edit**, tick ITEM-A with qty 1 and leave Supplier Invoice No empty. Save, then click **Submit** | Save works. Submit shows: "Supplier Invoice No is required." (Without an item, Submit shows "At least one item is required in the ASN" first) | |
@@ -135,7 +138,7 @@ Call the submitted ASN from 3-15 **ASN-M1** (ITEM-A 70, ITEM-B 50 on PO-1).
 | 3-18 | Create and submit a new ASN on **PO-3**, ITEM-A 10, invoice `INV-A-DEL` | Submitted. **Cancel this notice** is offered | |
 | 3-19 | Click **Cancel this notice** | Confirm "Cancel this shipping notice? This cannot be undone. You can submit a new notice with a different supplier invoice number if you need to replace it." OK returns to `/asn`; the row shows **Cancelled** and a **Delete** button. Opening the ASN shows **Delete this notice** | |
 | 3-19a | Start a new ASN on PO-3 | ITEM-A shows "Remaining: 30" again: cancelling freed the qty | |
-| 3-20 | Click **Delete this notice** | Confirm: "Permanently delete this cancelled notice? This cannot be undone." On confirm, back to `/asn` and the ASN is gone | |
+| 3-20 | Click **Delete this notice** | Confirm: "Permanently delete this ASN? This cannot be undone." On confirm, back to `/asn` and the ASN is gone | |
 | 3-21 | New ASN, header only (**no items**), invoice no `INV-A-DEL`. Save | Saved: a cancelled or deleted ASN does not hold its invoice number (despite what the cancel dialog says) | |
 | 3-22 | On ASN-M1 after a Purchase Receipt exists for it (come back after 5-6) | **Cancel this notice** is not offered, on the detail page or the list row | |
 
@@ -160,7 +163,7 @@ Call it **ASN-J1**.
 | 3-27 | Two rows with the same invoice number but different `vehicle_number` | "Row 3: vehicle_number mismatch for invoice X; expected 'A', found 'B'." (row numbers are CSV line numbers; the first data row is Row 2) | |
 | 3-28 | Two rows of one invoice with the same `purchase_order` + `sr_no` | "Row N: duplicate purchase_order + sr_no in invoice group X." | |
 | 3-29 | Rows of one invoice naming PO-2 and PO-3 | "Row N: invoice group X must contain a single Purchase Order. Expected PO-2, found PO-3." | |
-| 3-29a | A row with `supplier_invoice_amount` blank | "Row 2: supplier_invoice_amount is required." | |
+| 3-29a | A row with `supplier_invoice_amount` blank, then one with 0 | "Row 2: supplier_invoice_amount is required." / "Row 2: supplier_invoice_amount must be greater than 0." | |
 | 3-29b | A row with a wrong `sr_no`, then one with a wrong `item_code` | "Row N: No PO item found for PO X and sr_no Y." / "Row N: item_code A does not match PO line item_code B." | |
 | 3-30 | A row whose qty exceeds the PO line's remaining qty | "Row N: qty X exceeds remaining PO qty Y." and "No ASNs created due to validation failures." | |
 | 3-31 | Upload a valid CSV: invoice `INV-A-BULK1` on PO-2 ITEM-A 20, and invoice `INV-A-BULK2` on PO-2 ITEM-A 20 | "Your file passed validation. 2 ASN(s) are queued and will be created and submitted in the background. We will email you the result." | |
@@ -196,7 +199,7 @@ Log in as `stores.mgr@test`. Open **ASN > New**.
 | 4-1 | Pick Supplier A. The new form starts with one empty Items row, so answer **Yes** to "Changing supplier will clear all items. Continue?". Add a row and open the Purchase Order picker | Picker shows Supplier A's submitted POs with status To Receive or To Receive and Bill. Unlike the portal, the subcontracting PO behind SCO-1 is also offered | |
 | 4-2 | Choose **PO-3** in the row | The row fills from PO-3's line: Item Code, UOM and Rate read-only, Qty = remaining qty (30). A PO with more lines adds one row per line that has qty left; lines with nothing left are skipped | |
 | 4-3 | Change the Supplier to Supplier B | Confirm "Changing supplier will clear all items. Continue?". **Yes** clears the rows and keeps Supplier B. **No** puts Supplier A back, but the same confirm then appears a second time; answer No again to keep the rows (known quirk, log it) | |
-| 4-4 | With Supplier A, PO-3 row, Supplier Invoice No and Supplier Invoice Amount filled (both are mandatory even for a draft), Save without a Vehicle Number | "Vehicle Number is required." | |
+| 4-4 | With Supplier A, PO-3 row, Supplier Invoice No and Supplier Invoice Amount filled (both are mandatory even for a draft), Save without a Vehicle Number, then Submit | It saves as a draft. Submit is refused: "Vehicle Number is required." | |
 | 4-5 | Add a PO-1 row (PO-1 still has ITEM-A 30 left) to the PO-3 ASN. Save | "An ASN can reference only one order." | |
 | 4-6 | Remove the PO-1 row. Set ITEM-A qty to 31. Save | "Rows 1: Shipped qty 31.0 exceeds remaining PO qty 30.0" | |
 | 4-7 | Type qty 0 in a row | "Quantity must be greater than 0" and Qty goes back to 1 | |
@@ -473,7 +476,7 @@ Tick each cell after you have tried it.
 
 | Action | Supplier (portal) | Stock User | Stock Manager | Accounts User |
 |--------|-------------------|------------|---------------|---------------|
-| Create / edit own draft ASN on portal | Yes | n/a | n/a | n/a |
+| Create / edit / delete own draft ASN on portal | Yes | n/a | n/a | n/a |
 | See other suppliers' ASNs | No | Yes (all ASNs) | Yes (all ASNs) | Yes (all ASNs) |
 | Create ASN on desk | n/a | Yes | Yes | No |
 | Submit / cancel ASN on desk | n/a | No | Yes | No |

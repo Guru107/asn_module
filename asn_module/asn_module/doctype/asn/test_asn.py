@@ -438,14 +438,25 @@ class TestASN(IntegrationTestCase):
 		with self.assertRaises(frappe.ValidationError):
 			asn.insert(ignore_permissions=True)
 
-	def test_insert_rejects_blank_vehicle_number(self):
+	def test_a_draft_saves_without_a_vehicle_number_but_cannot_be_submitted(self):
 		asn = make_test_asn()
 		asn.vehicle_number = ""
+		asn.insert(ignore_permissions=True)
 
-		with self.assertRaises(frappe.ValidationError) as raised:
-			asn.insert(ignore_permissions=True)
+		with self.assertRaisesRegex(frappe.ValidationError, "Vehicle Number is required"):
+			asn.submit()
 
-		self.assertIn("Vehicle Number is required", str(raised.exception))
+		self.assertEqual(frappe.db.get_value("ASN", asn.name, "docstatus"), 0)
+
+	def test_a_draft_saves_with_a_zero_invoice_amount_but_cannot_be_submitted(self):
+		asn = make_test_asn()
+		asn.supplier_invoice_amount = 0
+		asn.insert(ignore_permissions=True)
+
+		with self.assertRaisesRegex(frappe.ValidationError, "Supplier Invoice Amount must be greater than 0"):
+			asn.submit()
+
+		self.assertEqual(frappe.db.get_value("ASN", asn.name, "docstatus"), 0)
 
 	def test_insert_saves_when_vehicle_number_is_present(self):
 		asn = make_test_asn()
