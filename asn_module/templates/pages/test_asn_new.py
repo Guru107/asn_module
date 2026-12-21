@@ -672,6 +672,22 @@ class TestASNNewPortalPage(IntegrationTestCase):
 		self.assertEqual(insert_submit.call_args.kwargs["header"]["draft_purchase_order"], "PO-0001")
 		self.assertFalse(insert_submit.call_args.kwargs["submit"])
 
+	def test_single_draft_is_incomplete_until_submit_would_accept_its_header(self):
+		header = {
+			"supplier_invoice_no": "INV-1",
+			"vehicle_number": "MH12AB1234",
+			"supplier_invoice_amount": 10,
+		}
+		items = [{"qty": 1}]
+		self.assertTrue(asn_new._single_draft_is_complete(header, items))
+		for field, blank in (
+			("supplier_invoice_no", ""),
+			("vehicle_number", " "),
+			("supplier_invoice_amount", 0),
+		):
+			with self.subTest(field=field):
+				self.assertFalse(asn_new._single_draft_is_complete({**header, field: blank}, items))
+
 	def test_portal_draft_form_keeps_the_purchase_order_when_the_draft_has_no_rows(self):
 		doc = SimpleNamespace(
 			name="ASN-1",
@@ -821,6 +837,8 @@ class TestASNNewPortalPage(IntegrationTestCase):
 					"supplier_invoice_no": "INV-1",
 					"supplier_invoice_date": _test_dates()["supplier_invoice_date"],
 					"expected_delivery_date": _test_dates()["expected_delivery_date"],
+					"vehicle_number": "MH12AB1234",
+					"supplier_invoice_amount": "20",
 				}.get(field, ""),
 			),
 			patch("asn_module.templates.pages.asn_new._parse_single_rows", return_value=rows),

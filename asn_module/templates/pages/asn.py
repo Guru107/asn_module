@@ -5,6 +5,9 @@ from frappe import _
 
 from asn_module.supplier_asn_portal import purchase_receipt_exists_for_asn
 
+# Drafts are the supplier's to-do list, so the portal list shows all of them above these.
+RECENT_ASN_LIMIT = 50
+
 
 def get_context(context):
 	context.no_cache = 1
@@ -19,21 +22,7 @@ def get_context(context):
 		context.asn_list = []
 		return
 
-	asn_list = frappe.get_all(
-		"ASN",
-		filters={"supplier": supplier},
-		fields=[
-			"name",
-			"route",
-			"supplier_invoice_no",
-			"status",
-			"expected_delivery_date",
-			"asn_date",
-			"docstatus",
-		],
-		order_by="creation desc",
-		limit_page_length=50,
-	)
+	asn_list = _portal_asns(supplier, "=", 0) + _portal_asns(supplier, "!=", RECENT_ASN_LIMIT)
 
 	asns_with_active_pr = set()
 	if asn_list and frappe.db.has_column("Purchase Receipt", "asn"):
@@ -50,8 +39,8 @@ def get_context(context):
 	# Counted in Python rather than by the database on purpose. Frappe's aggregate
 	# syntaxes are mutually exclusive across the versions this app supports: v15 rejects
 	# the {"COUNT": ...} dict form, and v16 rejects the "count(name) as x" string form.
-	# A plain field fetch is the only shape both accept, and this page reads at most 50
-	# ASNs, so the row count is small.
+	# A plain field fetch is the only shape both accept, and this page reads only the
+	# supplier's drafts and RECENT_ASN_LIMIT other ASNs, so the row count is small.
 	item_counts = Counter(
 		row.parent
 		for row in frappe.get_all(
@@ -67,9 +56,28 @@ def get_context(context):
 		asn.can_cancel_portal = (
 			asn.docstatus == 1 and asn.status == "Submitted" and asn.name not in asns_with_active_pr
 		)
-		asn.can_delete_portal = asn.docstatus == 2 and asn.name not in asns_with_active_pr
+		asn.can_delete_portal = asn.docstatus != 1 and asn.name not in asns_with_active_pr
 
 	context.asn_list = asn_list
+
+
+def _portal_asns(supplier: str, draft_operator: str, limit: int) -> list[frappe._dict]:
+	"""This supplier's ASNs, newest first: drafts for ``=``, the rest for ``!=``. ``limit`` 0 means all."""
+	return frappe.get_all(
+		"ASN",
+		filters={"supplier": supplier, "docstatus": (draft_operator, 0)},
+		fields=[
+			"name",
+			"route",
+			"supplier_invoice_no",
+			"status",
+			"expected_delivery_date",
+			"asn_date",
+			"docstatus",
+		],
+		order_by="creation desc",
+		limit_page_length=limit,
+	)
 
 
 def get_open_purchase_orders_for_supplier(
@@ -226,7 +234,7 @@ def submit_portal_asn(asn_name: str | None = None):
 
 @frappe.whitelist(methods=["POST"])
 def delete_portal_asn(asn_name: str | None = None):
-	"""Permanently delete a cancelled ASN for the portal supplier when no purchase receipt references it."""
+	"""Permanently delete a draft or cancelled ASN for the portal supplier when no purchase receipt references it."""
 	asn_name = (asn_name or "").strip()
 	if not asn_name:
 		frappe.throw(_("ASN is required."))
@@ -239,8 +247,8 @@ def delete_portal_asn(asn_name: str | None = None):
 	if doc.supplier != supplier:
 		frappe.throw(_("Not permitted"), frappe.PermissionError)
 
-	if doc.docstatus != 2:
-		frappe.throw(_("Only cancelled notices can be deleted from the portal."))
+	if doc.docstatus == 1:
+		frappe.throw(_("Only draft or cancelled ASNs can be deleted from the portal."))
 
 	if purchase_receipt_exists_for_asn(doc.name):
 		frappe.throw(

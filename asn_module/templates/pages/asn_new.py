@@ -298,6 +298,10 @@ def _single_header(purchase_order: str = "") -> dict:
 def _single_draft_is_complete(header: dict, items: list[dict]) -> bool:
 	if not (header.get("supplier_invoice_no") or "").strip():
 		return False
+	if not (header.get("vehicle_number") or "").strip():
+		return False
+	if flt(header.get("supplier_invoice_amount")) <= 0:
+		return False
 	if not items:
 		return False
 	return all(flt(item.get("qty")) > 0 for item in items)

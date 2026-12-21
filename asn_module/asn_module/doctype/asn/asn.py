@@ -49,13 +49,14 @@ class ASN(WebsiteGenerator):
 		return f"asn/{self.scrubbed_title()}"
 
 	def validate(self):
-		self._validate_vehicle_number_present()
 		self._validate_one_order()
 		validate_uom_is_integer(self, "uom", "qty", "ASN Item")
 		if cint(self.docstatus) == 1:
 			self._validate_items_present()
 			self._validate_item_qty()
 			self._validate_supplier_invoice_no_present()
+			self._validate_supplier_invoice_amount_present()
+			self._validate_vehicle_number_present()
 		super().validate()
 		self._validate_supplier_invoice_unique()
 		self._validate_po_qty()
@@ -189,6 +190,12 @@ class ASN(WebsiteGenerator):
 		if (self.supplier_invoice_no or "").strip():
 			return
 		frappe.throw(_("Supplier Invoice No is required."))
+
+	def _validate_supplier_invoice_amount_present(self):
+		# The field's own mandatory check lets 0 through.
+		if flt(self.supplier_invoice_amount) > 0:
+			return
+		frappe.throw(_("Supplier Invoice Amount must be greater than 0."))
 
 	def _validate_supplier_invoice_unique(self):
 		if not self.supplier_invoice_no:

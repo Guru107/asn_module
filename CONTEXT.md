@@ -10,6 +10,10 @@ Advance Shipping Notices: a supplier declares what is being shipped against a Pu
 A supplier's declaration of goods dispatched against one Purchase Order or one Subcontracting Order, submitted before the goods physically arrive. It carries the vehicle that will bring the goods. One ASN is received on one receipt, and a Purchase Invoice bills one ASN.
 _Avoid_: Advance Ship Notice, shipping notice, dispatch note, notice
 
+**Draft ASN**:
+An ASN not yet submitted, waiting for review. It may lack what only the supplier's invoice or the vehicle can tell, such as the invoice amount or vehicle number. It already holds its supplier invoice number and reduces Remaining Qty, but it has no Scan Code and is not In Transit.
+_Avoid_: pending ASN, incomplete ASN, unsubmitted notice
+
 **Material ASN**:
 An ASN whose lines reference one Purchase Order.
 _Avoid_: Purchase ASN

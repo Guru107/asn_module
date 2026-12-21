@@ -41,11 +41,11 @@ def asn_eligible_for_supplier_portal_cancel(doc) -> bool:
 
 
 def asn_eligible_for_supplier_portal_delete(doc) -> bool:
-	"""Supplier may remove a cancelled notice when no draft/submitted receipt still references it.
+	"""Supplier may remove a draft or cancelled ASN when no draft/submitted receipt still references it.
 
 	Cancelled purchase receipts do not block (same rule as portal cancel).
 	"""
-	return doc.docstatus == 2 and not purchase_receipt_exists_for_asn(doc.name)
+	return doc.docstatus != 1 and not purchase_receipt_exists_for_asn(doc.name)
 
 
 class ASNPortalNotFoundPage(NotFoundPage):
