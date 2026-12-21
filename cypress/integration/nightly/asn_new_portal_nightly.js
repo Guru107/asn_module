@@ -93,7 +93,7 @@ context("ASN New portal nightly — bulk mode errors", () => {
 		cy.get("#bulk-pane .alert.alert-danger", { timeout: 15000 }).should("be.visible");
 	});
 
-	it("rejects qty greater than remaining on PO in CSV", () => {
+	it("queues a draft with quantity 0 when the CSV qty is more than is left", () => {
 		const po = seededData.purchase_orders[0];
 		const csv = [
 			"supplier_invoice_no,supplier_invoice_date,expected_delivery_date,lr_no,lr_date,transporter_name,vehicle_number,driver_contact,supplier_invoice_amount,purchase_order,sr_no,item_code,qty,rate",
@@ -113,6 +113,9 @@ context("ASN New portal nightly — bulk mode errors", () => {
 			{ force: true }
 		);
 		cy.get("form#asn-bulk-upload-form button[type='submit']").click();
-		cy.get("#bulk-pane .alert.alert-danger", { timeout: 15000 }).should("be.visible");
+		cy.get("#bulk-pane .alert.alert-warning", { timeout: 15000 }).should(
+			"contain",
+			"the quantity was set to 0"
+		);
 	});
 });

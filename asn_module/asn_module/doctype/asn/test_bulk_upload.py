@@ -102,14 +102,17 @@ class TestDeskBulkASNUpload(IntegrationTestCase):
 			) as parse_bulk_csv_content,
 			patch(
 				"asn_module.asn_module.doctype.asn.bulk_upload.create_bulk_asns_for_supplier",
-				return_value=["ASN-0001", "ASN-0002"],
+				return_value=(["ASN-0001", "ASN-0002"], ["Check me"]),
 			) as create_bulk_asns_for_supplier,
 		):
 			result = bulk_upload.create_from_csv_file(file_url="/private/files/asn.csv", supplier="Supp-001")
 
 		parse_bulk_csv_content.assert_called_once_with(b"csv")
 		create_bulk_asns_for_supplier.assert_called_once_with("Supp-001", rows)
-		self.assertEqual(result, {"asn_names": ["ASN-0001", "ASN-0002"], "created_count": 2})
+		self.assertEqual(
+			result,
+			{"asn_names": ["ASN-0001", "ASN-0002"], "created_count": 2, "warnings": ["Check me"]},
+		)
 
 	def test_create_from_csv_file_formats_portal_validation_errors_for_desk(self):
 		with (
@@ -287,7 +290,7 @@ class TestDeskBulkUploadFilePermission(IntegrationTestCase):
 			) as parse_bulk_csv_content,
 			patch(
 				"asn_module.asn_module.doctype.asn.bulk_upload.create_bulk_asns_for_supplier",
-				return_value=["ASN-0001"],
+				return_value=(["ASN-0001"], []),
 			),
 			_as_user(FILE_PERM_USER),
 			self.assertRaises(frappe.PermissionError) as ctx,
@@ -315,7 +318,7 @@ class TestDeskBulkUploadFilePermission(IntegrationTestCase):
 			) as parse_bulk_csv_content,
 			patch(
 				"asn_module.asn_module.doctype.asn.bulk_upload.create_bulk_asns_for_supplier",
-				return_value=["ASN-0001"],
+				return_value=(["ASN-0001"], []),
 			) as create_bulk_asns_for_supplier,
 			_as_user(FILE_PERM_USER),
 		):
@@ -323,7 +326,7 @@ class TestDeskBulkUploadFilePermission(IntegrationTestCase):
 
 		parse_bulk_csv_content.assert_called_once_with(b"csv-text")
 		create_bulk_asns_for_supplier.assert_called_once_with("Supp-001", rows)
-		self.assertEqual(result, {"asn_names": ["ASN-0001"], "created_count": 1})
+		self.assertEqual(result, {"asn_names": ["ASN-0001"], "created_count": 1, "warnings": []})
 
 	def test_portal_role_user_is_rejected_at_the_desk_permission_gate(self):
 		"""A Supplier-role (portal) user never reaches the file check: the ASN

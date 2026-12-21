@@ -463,8 +463,7 @@ def make_test_breach(
 	three copies it replaces did.
 
 	``baseline`` and ``projected`` are derived the same way ``evaluate()`` derives them
-	(``baseline = on_hand + in_transit``, since none of the current call sites need a
-	nonzero ``consumed`` contribution; ``projected = baseline + incoming``), so
+	(``baseline = on_hand + in_transit``; ``projected = baseline + incoming``), so
 	``allowed_qty`` -- a computed property on ``Breach``, not a field a caller can just
 	declare -- comes out consistent with the rest of the fixture rather than needing to be
 	hand-computed and passed in separately, the way the old fixtures did.

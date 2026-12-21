@@ -702,6 +702,16 @@
 					{% if bulk_success %}
 					<div class="alert alert-success">{{ bulk_success | e }}</div>
 					{% endif %}
+					{% if bulk_warnings %}
+					<div class="alert alert-warning" role="alert">
+						<strong>{{ _("Check these on the drafts:") }}</strong>
+						<ul class="mb-0 mt-2">
+							{% for warning in bulk_warnings %}
+							<li>{{ warning | e }}</li>
+							{% endfor %}
+						</ul>
+					</div>
+					{% endif %}
 					{% if bulk_errors %}
 					<div class="alert alert-danger" role="alert">
 						<strong>{{ _("Bulk upload failed. No ASNs created.") }}</strong>
@@ -725,12 +735,13 @@
 							<div class="asn-new-bulk-intro">
 								<h5 class="asn-new-bulk-title">{{ _("Bulk upload from CSV") }}</h5>
 								<p class="lead-in text-muted mb-0">
-									{{ _("Upload a single CSV file. Rows with the same supplier invoice number are grouped into one ASN. The file is validated in full before any ASN is created. The ASNs are then created in the background and we email you the result.") }}
+									{{ _("Upload a single CSV file. Rows with the same supplier invoice number are grouped into one draft ASN. The file is validated in full before any draft is created. The drafts are then created in the background and we email you the result. Review and submit each one.") }}
 								</p>
 								<ul class="asn-new-bulk-hints text-muted mt-2">
-									<li>{{ _("Download the template for the correct column order and a sample header row.") }}</li>
-									<li>{{ _("Use one row per line item; repeat invoice-level fields on each row in the same invoice group.") }}</li>
-									<li>{{ _("Leave the rate column blank to use the rate from the purchase order line; you can still override it by entering a value.") }}</li>
+									<li>{{ _("Each row needs supplier_invoice_no, item_code, and either purchase_order or subcontracting_order. All other columns can be blank or left out.") }}</li>
+									<li>{{ _("A blank qty takes all that is left on the order for the item. A blank rate takes the order's rate.") }}</li>
+									<li>{{ _("One row per item. If the order has the same item on more than one row, use sr_no, the order's row number, to pick one.") }}</li>
+									<li>{{ _("Vehicle number and invoice amount can be filled in on the draft. Both are needed to submit it.") }}</li>
 								</ul>
 							</div>
 

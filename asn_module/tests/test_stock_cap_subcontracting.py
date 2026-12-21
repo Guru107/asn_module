@@ -146,7 +146,7 @@ class TestStockCapSubcontracting(IntegrationTestCase):
 			}
 		]
 
-		breaches, _accepted = breaches_for_asn_rows(rows)
+		breaches = breaches_for_asn_rows(rows)
 
 		self.assertEqual(len(breaches), 1)
 		self.assertEqual(breaches[0].in_transit, 2.0)

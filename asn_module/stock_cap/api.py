@@ -1,4 +1,3 @@
-from collections.abc import Callable
 from dataclasses import replace
 
 from asn_module.stock_cap.collect import (
@@ -14,55 +13,18 @@ from asn_module.stock_cap.fetch import cap_branch_by_warehouse, fetch_cap_contex
 from asn_module.stock_cap.models import Breach, Line
 
 
-def breaches_for_asn_rows(
-	rows: list[dict],
-	exclude_asn_name: str | None = None,
-	consumed: dict[tuple[str, str], float] | None = None,
-) -> tuple[list[Breach], dict[tuple[str, str], float]]:
-	"""Evaluate one ASN's (or one bulk-upload invoice group's) rows against the cap.
-
-	Returns ``(breaches, accepted)``. ``accepted`` is evaluate()'s own record of which
-	(branch, item_code) incoming quantities it actually counted -- callers that need to
-	carry headroom forward across several calls (the bulk upload loop) must feed this
-	dict back in as the next call's ``consumed`` rather than re-deriving it themselves, so
-	the cap-warehouse / cap-is-set / positive-qty filters live in exactly one place.
-	"""
+def breaches_for_asn_rows(rows: list[dict], exclude_asn_name: str | None = None) -> list[Breach]:
+	"""Evaluate one ASN's rows against the cap."""
 	lines = _lines_on_owning_branch(collect_lines_from_asn_rows(rows))
 	if not lines:
-		return [], {}
+		return []
 
 	context = fetch_cap_context(lines, exclude_asn_name=exclude_asn_name)
-	return evaluate(lines, context, consumed=consumed)
-
-
-def asn_rows_cap_check(
-	rows: list[dict],
-) -> Callable[..., tuple[list[Breach], dict[tuple[str, str], float]]]:
-	"""Read the cap data for every row once; return a check over any subset of those rows.
-
-	``check(subset, consumed=None)`` gives what ``breaches_for_asn_rows(subset, consumed=...)``
-	would, without new reads: a context fetched for more branches and items holds the same
-	figures for the subset's own (branch, item) keys. Rows are matched by ``idx``, so every
-	row needs a distinct ``idx``. A bulk upload pays for one set of reads, not one per row.
-	"""
-	lines = _lines_on_owning_branch(collect_lines_from_asn_rows(rows))
-	context = fetch_cap_context(lines)
-	lines_by_idx: dict[int, list[Line]] = {}
-	for line in lines:
-		lines_by_idx.setdefault(line.row_idx, []).append(line)
-
-	def check(subset: list[dict], consumed: dict[tuple[str, str], float] | None = None):
-		subset_lines = [line for row in subset for line in lines_by_idx.get(int(row.get("idx") or 0), [])]
-		if not subset_lines:
-			return [], {}
-		return evaluate(subset_lines, context, consumed=consumed)
-
-	return check
+	return evaluate(lines, context)
 
 
 def breaches_for_asn_doc(doc) -> list[Breach]:
-	breaches, _accepted = breaches_for_asn_rows(asn_rows_from_doc(doc), exclude_asn_name=doc.name or None)
-	return breaches
+	return breaches_for_asn_rows(asn_rows_from_doc(doc), exclude_asn_name=doc.name or None)
 
 
 def breaches_for_purchase_receipt(doc) -> list[Breach]:
@@ -103,8 +65,7 @@ def _receipt_breaches(lines: list[Line], receiving_qty: dict[str, float]) -> lis
 		return []
 
 	context = fetch_cap_context(lines, order_item_receiving_qty=receiving_qty)
-	breaches, _accepted = evaluate(lines, context)
-	return breaches
+	return evaluate(lines, context)
 
 
 def _lines_on_owning_branch(lines: list[Line]) -> list[Line]:

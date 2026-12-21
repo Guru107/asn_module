@@ -18,15 +18,16 @@ from asn_module.templates.pages.asn_new_services import (
 	ParsedBulkRow,
 	ParsedSingleRow,
 	PortalValidationError,
+	bounded_warnings,
 	consume_remaining_qty,
 	create_job_asn_for_supplier,
 	error_entry,
 	fetch_purchase_order_items,
-	insert_and_submit_asn,
 	parse_bulk_csv_content,
 	parse_number,
 	parse_optional_non_negative_rate,
-	resolve_po_item,
+	resolve_order_line,
+	save_draft_asn,
 	validate_bulk_rows,
 	validate_qty_within_remaining,
 	validate_selected_purchase_orders,
@@ -50,6 +51,7 @@ def get_context(context):
 	context.single_errors = []
 	context.bulk_errors = []
 	context.bulk_success = None
+	context.bulk_warnings = []
 	context.bulk_csv_headers = BULK_CSV_HEADERS
 
 	user = frappe.session.user
@@ -79,10 +81,11 @@ def get_context(context):
 				frappe.local.flags.redirect_location = f"/{route}"
 			raise frappe.Redirect
 		if mode == "bulk":
-			queued = _queue_bulk_asns(supplier)
+			queued, warnings = _queue_bulk_asns(supplier)
+			context.bulk_warnings = bounded_warnings(warnings)
 			context.bulk_success = _(
-				"Your file passed validation. {0} ASN(s) are queued and will be created and submitted "
-				"in the background. We will email you the result."
+				"Your file passed validation. {0} draft ASN(s) are queued and will be created in the "
+				"background. We will email you the result. Review and submit each draft from your ASN list."
 			).format(queued)
 			context.active_tab = "bulk"
 			return
@@ -202,8 +205,8 @@ def _create_single_asn(supplier: str) -> CreateResult:
 				)
 			seen_po_sr.add((row.purchase_order, row.sr_no))
 
-			po_item = resolve_po_item(
-				purchase_order=row.purchase_order,
+			po_item = resolve_order_line(
+				order=row.purchase_order,
 				sr_no=row.sr_no,
 				item_code=row.item_code,
 				row_number=row.row_number,
@@ -231,10 +234,9 @@ def _create_single_asn(supplier: str) -> CreateResult:
 			)
 
 	header = _single_header(selected_purchase_orders[0] if selected_purchase_orders else "")
-	asn = _insert_and_submit_asn(
+	asn = save_draft_asn(
 		asn_name=draft_name,
 		supplier=supplier,
-		submit=False,
 		header=header,
 		items=items,
 	)
@@ -418,9 +420,9 @@ def _date_input(value) -> str:
 	return str(value)[:10]
 
 
-def _queue_bulk_asns(supplier: str) -> int:
-	"""Validate the upload here, so errors show on the page; create the ASNs in a job."""
-	payloads = validate_bulk_rows(supplier, _parse_bulk_csv_rows())
+def _queue_bulk_asns(supplier: str) -> tuple[int, list[str]]:
+	"""Validate the upload here, so errors and warnings show on the page; create the drafts in a job."""
+	payloads, warnings = validate_bulk_rows(supplier, _parse_bulk_csv_rows())
 	# Same supplier and same file give the same id, so a double submit does not queue a second job.
 	upload_hash = hashlib.sha256(json.dumps([supplier, payloads], default=str).encode()).hexdigest()
 	frappe.enqueue(
@@ -433,21 +435,9 @@ def _queue_bulk_asns(supplier: str) -> int:
 		supplier=supplier,
 		payloads=payloads,
 		notify_user=frappe.session.user,
+		warnings=warnings,
 	)
-	return len(payloads)
-
-
-def _insert_and_submit_asn(
-	*,
-	supplier: str,
-	header: dict,
-	items: list[dict],
-	asn_name: str | None = None,
-	submit: bool = True,
-):
-	return insert_and_submit_asn(
-		supplier=supplier, header=header, items=items, asn_name=asn_name, submit=submit
-	)
+	return len(payloads), warnings
 
 
 def _parse_draft_qty(qty_raw: str, *, row_number: int) -> float:

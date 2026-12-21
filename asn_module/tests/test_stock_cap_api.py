@@ -200,7 +200,7 @@ class TestStockCapAccessControlAndRedaction(IntegrationTestCase):
 		bulk upload all use: format_breaches(breaches, detailed=may_see_stock_figures()).
 		"""
 		with _as_user(PO_ONLY_USER):
-			breaches, _accepted = breaches_for_asn_rows(self.items)
+			breaches = breaches_for_asn_rows(self.items)
 			message = format_breaches(breaches, detailed=may_see_stock_figures())
 
 		self.assertEqual(len(breaches), 1)
@@ -212,7 +212,7 @@ class TestStockCapAccessControlAndRedaction(IntegrationTestCase):
 
 	def test_breach_message_includes_stock_figures_with_item_read(self):
 		with _as_user(FULL_USER):
-			breaches, _accepted = breaches_for_asn_rows(self.items)
+			breaches = breaches_for_asn_rows(self.items)
 			message = format_breaches(breaches, detailed=may_see_stock_figures())
 
 		self.assertEqual(len(breaches), 1)
@@ -230,7 +230,7 @@ class TestStockCapAccessControlAndRedaction(IntegrationTestCase):
 			frappe.get_doc({"doctype": "Branch", "branch": other}).insert(ignore_permissions=True)
 		frappe.db.set_value("Purchase Order", self.po.name, "branch", other)
 
-		breaches, _accepted = breaches_for_asn_rows(self.items)
+		breaches = breaches_for_asn_rows(self.items)
 
 		self.assertEqual(len(breaches), 1)
 		self.assertEqual(breaches[0].branch, BRANCH)
@@ -238,7 +238,7 @@ class TestStockCapAccessControlAndRedaction(IntegrationTestCase):
 	def test_asn_without_a_purchase_order_branch_is_checked_against_the_warehouse_owner(self):
 		frappe.db.set_value("Purchase Order", self.po.name, "branch", None)
 
-		breaches, _accepted = breaches_for_asn_rows(self.items)
+		breaches = breaches_for_asn_rows(self.items)
 
 		self.assertEqual(len(breaches), 1)
 		self.assertEqual(breaches[0].branch, BRANCH)

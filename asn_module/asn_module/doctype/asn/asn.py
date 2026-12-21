@@ -606,6 +606,12 @@ def _ordered_qty_with_allowance(ordered_qty: float, allowance_percent: float) ->
 	return flt(flt(ordered_qty) * (100 + flt(allowance_percent)) / 100)
 
 
+def over_receipt_allowance_qty(item_code: str | None, ordered_qty: float) -> float:
+	"""The part of a line's Remaining Qty that is over-receipt allowance, not ordered quantity."""
+	percent, _stock_allowance = _over_receipt_allowance_percent(item_code, None)
+	return _ordered_qty_with_allowance(ordered_qty, percent) - flt(ordered_qty)
+
+
 # ERPNext refuses a receipt when overflow percent minus the allowance is above this.
 _OVER_RECEIPT_TOLERANCE_PERCENT = 0.01
 

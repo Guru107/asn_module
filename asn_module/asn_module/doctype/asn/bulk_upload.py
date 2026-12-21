@@ -6,6 +6,7 @@ from frappe import _
 from asn_module.templates.pages.asn_new_services import (
 	BULK_CSV_HEADERS,
 	PortalValidationError,
+	bounded_warnings,
 	create_bulk_asns_for_supplier,
 	parse_bulk_csv_content,
 )
@@ -27,11 +28,15 @@ def create_from_csv_file(file_url: str, supplier: str) -> dict:
 
 	try:
 		rows = parse_bulk_csv_content(_read_file_content(file_url))
-		asn_names = create_bulk_asns_for_supplier(supplier, rows)
+		asn_names, warnings = create_bulk_asns_for_supplier(supplier, rows)
 	except PortalValidationError as exc:
 		frappe.throw(_format_validation_errors(exc.errors), frappe.ValidationError)
 
-	return {"asn_names": asn_names, "created_count": len(asn_names)}
+	return {
+		"asn_names": asn_names,
+		"created_count": len(asn_names),
+		"warnings": bounded_warnings(warnings),
+	}
 
 
 def _require_desk_bulk_permissions():

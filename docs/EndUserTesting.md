@@ -157,25 +157,30 @@ Call it **ASN-J1**.
 
 | # | Steps | Expected | Result |
 |---|-------|----------|--------|
-| 3-25 | On `/asn_new` open the **Bulk ASN Upload** tab, click **Download CSV template** | `asn_bulk_upload_template.csv` downloads, header row only, with these headers in order: `supplier_invoice_no, supplier_invoice_date, expected_delivery_date, lr_no, lr_date, transporter_name, vehicle_number, driver_contact, supplier_invoice_amount, purchase_order, sr_no, item_code, qty, rate` | |
-| 3-26 | Upload a CSV with a header renamed, a column missing or an extra column | Under "Bulk upload failed. No ASNs created.": "CSV headers must match exactly: ..." | |
+| 3-25 | On `/asn_new` open the **Bulk ASN Upload** tab, click **Download CSV template** | `asn_bulk_upload_template.csv` downloads, header row only: `supplier_invoice_no, purchase_order, subcontracting_order, item_code, sr_no, qty, rate, supplier_invoice_date, supplier_invoice_amount, expected_delivery_date, vehicle_number, transporter_name, driver_contact, lr_no, lr_date` | |
+| 3-26 | Upload a CSV with a header renamed, then one without `item_code`, then one with neither order column | "Unknown CSV columns: ..." / "Missing CSV columns: item_code" / "Missing CSV columns: purchase_order or subcontracting_order" | |
 | 3-26a | Upload a header-only CSV | "Upload a CSV with rows." | |
-| 3-27 | Two rows with the same invoice number but different `vehicle_number` | "Row 3: vehicle_number mismatch for invoice X; expected 'A', found 'B'." (row numbers are CSV line numbers; the first data row is Row 2) | |
-| 3-28 | Two rows of one invoice with the same `purchase_order` + `sr_no` | "Row N: duplicate purchase_order + sr_no in invoice group X." | |
-| 3-29 | Rows of one invoice naming PO-2 and PO-3 | "Row N: invoice group X must contain a single Purchase Order. Expected PO-2, found PO-3." | |
-| 3-29a | A row with `supplier_invoice_amount` blank, then one with 0 | "Row 2: supplier_invoice_amount is required." / "Row 2: supplier_invoice_amount must be greater than 0." | |
-| 3-29b | A row with a wrong `sr_no`, then one with a wrong `item_code` | "Row N: No PO item found for PO X and sr_no Y." / "Row N: item_code A does not match PO line item_code B." | |
-| 3-30 | A row whose qty exceeds the PO line's remaining qty | "Row N: qty X exceeds remaining PO qty Y." and "No ASNs created due to validation failures." | |
-| 3-31 | Upload a valid CSV: invoice `INV-A-BULK1` on PO-2 ITEM-A 20, and invoice `INV-A-BULK2` on PO-2 ITEM-A 20 | "Your file passed validation. 2 ASN(s) are queued and will be created and submitted in the background. We will email you the result." | |
-| 3-32 | Wait for the background job, then check `/asn` and the supplier's email | Two **Submitted** ASNs. Email "Bulk ASN upload finished": "Created and submitted 2 ASN(s): <names>" | |
-| 3-33 | After the job has run, upload the same file again | For each invoice: "Supplier invoice number INV-A-BULK1 is already used on another notice. ..." | |
+| 3-26b | A row with both a `purchase_order` and a `subcontracting_order`, then one with neither | "Row 2: enter a purchase_order or a subcontracting_order, not both." / "Row 2: Missing required fields: purchase_order or subcontracting_order." | |
+| 3-27 | Two rows with the same invoice number but different `vehicle_number`; then the same with one of them blank | "Row 3: vehicle_number mismatch for invoice X; expected 'A', found 'B'." (row numbers are CSV line numbers; the first data row is Row 2). A blank one is not refused: the draft takes the filled value | |
+| 3-28 | Upload two rows of one invoice for the same item of PO-2, without `sr_no` | Accepted with a warning: "Invoice X: rows 2, 3 repeat item ITEM-A. Only one line was added, with quantity 0. Enter its quantity on the draft." Delete the draft afterwards | |
+| 3-29 | Rows of one invoice naming PO-2 and PO-3 | "Row N: invoice X must name a single order. Expected PO-2, found PO-3." | |
+| 3-29a | A row naming an item that is not on the order | "Row N: item A is not on PO-2." | |
+| 3-29b | A row with a wrong `sr_no`, then one with a wrong `item_code` for its `sr_no` | "Row N: PO-2 has no line with sr_no Y." / "Row N: item_code A does not match B, the item on sr_no Y of PO-2." | |
+| 3-29c | Two invoices for the same item of PO-2, both with a blank `qty` | For each row: "Row N: enter a qty. Another invoice also leaves it blank for item ITEM-A on PO-2." | |
+| 3-30 | A row whose `qty` is more than the PO line's remaining qty | Accepted with a warning: "Row N: only Y of item A is left on row 1 of PO-2, so the quantity was set to 0. Enter it on the draft." Delete the draft afterwards | |
+| 3-31 | Upload the first sample below: invoice `INV-A-BULK1` on PO-2 ITEM-A 20, and `INV-A-BULK2` with a blank qty | "Your file passed validation. 2 draft ASN(s) are queued and will be created in the background. We will email you the result. Review and submit each draft from your ASN list." | |
+| 3-32 | Wait for the background job, then check `/asn` and the supplier's email | Two **Draft** ASNs. `INV-A-BULK1` has qty 20, `INV-A-BULK2` has the 20 that are left. UOM and rate match the PO. Vehicle number is blank and the amount is 0. Email "Bulk ASN upload finished": "Created 2 draft ASN(s): <names>" and "Review each draft, then submit it." | |
+| 3-32a | Open `INV-A-BULK1` and submit it. Then add a vehicle number and invoice amount on both drafts and submit both | The first submit is refused: the invoice amount and vehicle number are needed. Then both are **Submitted** | |
+| 3-33 | Upload the same file again | "Supplier invoice number INV-A-BULK1 is already used on another notice. ...", and the same for INV-A-BULK2 | |
+| 3-33a | Upload a row with SCO-1 in `subcontracting_order` and its finished good FG-JOB as `item_code`, while SCO-1 has quantity left | A draft Job ASN for what is left on SCO-1. Delete it afterwards. If nothing is left: "Row 2: nothing is left to ship for item FG-JOB on SCO-1." | |
+| 3-33b | Upload a row with the subcontracted PO behind SCO-1 in `purchase_order` | "Only open Purchase Orders can be selected. ..." and "<PO> is subcontracted. Enter SCO-1 in the subcontracting_order column instead." | |
 
-Sample valid CSV (replace PO name and Sr No with yours; Sr No is the PO line's row number):
+Sample valid CSV (replace the PO name with yours). Column order is free, and columns you do not use can be left out:
 
 ```csv
-supplier_invoice_no,supplier_invoice_date,expected_delivery_date,lr_no,lr_date,transporter_name,vehicle_number,driver_contact,supplier_invoice_amount,purchase_order,sr_no,item_code,qty,rate
-INV-A-BULK1,2026-11-16,2026-11-18,LR-1,2026-11-16,Fast Freight,MH12AB1111,9800000001,2000,PUR-ORD-XXXX,1,ITEM-A,20,100
-INV-A-BULK2,2026-11-16,2026-11-18,LR-2,2026-11-16,Fast Freight,MH12AB2222,9800000002,2000,PUR-ORD-XXXX,1,ITEM-A,20,100
+supplier_invoice_no,purchase_order,item_code,qty
+INV-A-BULK1,PUR-ORD-XXXX,ITEM-A,20
+INV-A-BULK2,PUR-ORD-XXXX,ITEM-A,
 ```
 
 ### 3.6 Supplier isolation
@@ -228,10 +233,11 @@ Call the 4-9 ASN **ASN-M3**.
 | # | Steps | Expected | Result |
 |---|-------|----------|--------|
 | 4-15 | ASN list > **Bulk Upload ASN** > **Download Template** | `asn_bulk_upload_template.csv`, same headers as the portal | |
-| 4-15a | Pick Supplier A, upload a CSV with one good row and one row over the remaining qty. **Create ASNs** | "Bulk Upload Failed" listing each row error, ending "No ASNs created due to validation failures." No ASN is created | |
+| 4-15a | Pick Supplier A, upload a CSV with one good row and one row for an item that is not on the order. **Create Draft ASNs** | "Bulk Upload Failed" listing the row error, ending "No ASNs created due to validation failures." No ASN is created | |
 | 4-15b | Upload a CSV naming PO-B (Supplier B's) with Supplier A selected | "Only open Purchase Orders can be selected. Invalid selections: PO-B" | |
-| 4-16 | Upload a valid CSV (new invoice no; PO-2 has nothing left, so use PO-CAP ITEM-C 10) and click **Create ASNs** | Dialog "ASNs Created": "Created 1 ASN(s): <link>". Submitted at once, no email | |
-| 4-17 | As `stores.user@test`, open Bulk Upload ASN (the button shows for everyone) and click **Download Template** or **Create ASNs** | "You need create and submit permission on ASN to use bulk upload." (titled "Download Failed" or "Bulk Upload Failed") | |
+| 4-16 | Upload a valid CSV (new invoice no; PO-2 has nothing left, so use PO-CAP ITEM-C 10) and click **Create Draft ASNs** | Dialog "Draft ASNs Created": "Created 1 draft ASN(s): <link>". The ASN is a **Draft**, no email | |
+| 4-16a | Upload the same item twice for one new invoice | The same dialog, orange, with "Check these on the drafts:" and the repeated-item warning. Delete the draft afterwards | |
+| 4-17 | As `stores.user@test`, open Bulk Upload ASN (the button shows for everyone) and click **Download Template** or **Create Draft ASNs** | "You need create and submit permission on ASN to use bulk upload." (titled "Download Failed" or "Bulk Upload Failed") | |
 
 ---
 
@@ -300,7 +306,7 @@ How scanning behaves:
 
 ## 6. Receipt guardrails
 
-These check that goods declared on an ASN are received through the ASN. First cancel the 4-16 ASN (PO-CAP ITEM-C 10) so only ASN-G1 is open on PO-CAP.
+These check that goods declared on an ASN are received through the ASN. First delete the 4-16 draft ASN (PO-CAP ITEM-C 10) so only ASN-G1 is open on PO-CAP.
 
 | # | Steps | Expected | Result |
 |---|-------|----------|--------|
@@ -432,7 +438,7 @@ As `stores.mgr@test`.
 ### 9.2 Enforcement
 
 Before you start:
-- Open ITEM-C ASNs: the 4-16 ASN was cancelled at the start of section 6 and the 5-23 ASN in 5-24. ASN-G1 (6-1) is Received after 6-5, so it no longer counts.
+- Open ITEM-C ASNs: the 4-16 draft was deleted at the start of section 6 and the 5-23 ASN in 5-24. ASN-G1 (6-1) is Received after 6-5, so it no longer counts.
 - In Transit counts only **submitted** ASNs that are not Received or Closed. Drafts never count.
 - ITEM-C on hand in Stores - N is 50 after 6-5. Bring it to **60** with a Stock Reconciliation.
 - Gate Pass Mode off.
@@ -447,7 +453,7 @@ Figures in desk messages print with one decimal (110.0).
 | 9-10 | Change qty to **40** and submit | Submitted: projected 100.0 equals the maximum, which is allowed | |
 | 9-11 | Portal: Supplier A saves an ASN on PO-CAP ITEM-C 10, then clicks **Submit** | Save works. Submit is refused with no figures: "Item ITEM-C (rows 1): the branch already has as much of this item as it can take. You cannot declare any more." | |
 | 9-12 | Raise Max Qty to 120. On the portal, edit the 9-11 draft to ITEM-C 30 and Submit | "Item ITEM-C (rows 1): the branch cannot take this quantity. You may declare at most 20." (60 on hand + 40 in transit; the draft does not count) | |
-| 9-13 | Portal bulk CSV with two invoices on PO-CAP, ITEM-C 15 each | The whole file is refused, nothing is queued: "Bulk upload failed. No ASNs created.", then "Invoice <2nd invoice>: Row 3: Item ITEM-C (rows 3): the branch cannot take this quantity. You may declare at most 5." and "No ASNs created due to validation failures." | |
+| 9-13 | Portal bulk CSV with an invoice on PO-CAP, ITEM-C 25 | The draft is created. The email has "Invoice <no>: Item ITEM-C (rows 1): the branch cannot take this quantity. You may declare at most 20." Submitting the draft is refused with the same text. Delete it afterwards | |
 | 9-14 | Set Max Qty to **0**. Desk: new ASN on PO-CAP ITEM-C 100. Save (do not submit), then delete it | No Stock Cap Warning: 0 means uncapped | |
 | 9-15 | Untick **Enabled** on the Branch North settings. Set Max Qty back to 100 and save | Orange **Cap Not Yet Enforced**: "Branch Branch North has no enabled ASN Stock Cap Settings, so this limit will not be enforced until its cap warehouses are configured." | |
 | 9-15a | Desk ASN on PO-CAP ITEM-C 60. Save (do not submit), then delete it | No Stock Cap Warning | |

@@ -118,8 +118,12 @@ def get_open_subcontracting_orders_for_supplier(
 	txt: str = "",
 	start: int = 0,
 	page_len: int = 0,
+	purchase_orders: list[str] | None = None,
 ) -> list[frappe._dict]:
-	"""This supplier's open Subcontracting Orders; ``names``, ``txt`` and ``page_len`` as for POs."""
+	"""This supplier's open Subcontracting Orders; ``names``, ``txt`` and ``page_len`` as for POs.
+
+	``purchase_orders`` limits the result to orders raised from those Purchase Orders.
+	"""
 	if not supplier:
 		return []
 
@@ -128,11 +132,13 @@ def get_open_subcontracting_orders_for_supplier(
 		"docstatus": 1,
 		"status": ["not in", ["Completed", "Closed", "Cancelled"]],
 	}
+	if purchase_orders is not None:
+		filters["purchase_order"] = ["in", purchase_orders]
 	_filter_by_name(filters, names, txt)
 	return frappe.get_all(
 		"Subcontracting Order",
 		filters=filters,
-		fields=["name", "transaction_date", "status"],
+		fields=["name", "purchase_order", "transaction_date", "status"],
 		order_by="transaction_date desc",
 		limit_start=start,
 		limit_page_length=page_len,

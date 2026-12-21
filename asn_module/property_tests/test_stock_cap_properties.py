@@ -36,26 +36,26 @@ class TestStockCapProperties(IntegrationTestCase):
 	@given(caps, quantities, quantities, quantities, quantities)
 	def test_projected_is_monotonic_in_declared_quantity(self, cap, on_hand, in_transit, qty, extra):
 		context = _context(cap, on_hand, in_transit)
-		low, _accepted = evaluate([_line(qty)], context)
-		high, _accepted = evaluate([_line(qty + extra)], context)
+		low = evaluate([_line(qty)], context)
+		high = evaluate([_line(qty + extra)], context)
 		if low:
 			self.assertTrue(high, "a larger quantity must not turn a breach into a pass")
 			self.assertLessEqual(low[0].projected, high[0].projected)
 
 	@given(caps, quantities, quantities, quantities)
 	def test_breach_holds_exactly_when_projected_exceeds_cap(self, cap, on_hand, in_transit, qty):
-		breaches, _accepted = evaluate([_line(qty)], _context(cap, on_hand, in_transit))
+		breaches = evaluate([_line(qty)], _context(cap, on_hand, in_transit))
 		projected = flt_qty(on_hand + in_transit + qty)
 		self.assertEqual(bool(breaches), qty > 0 and projected > flt_qty(cap))
 
 	@given(caps, quantities, quantities, quantities)
 	def test_allowed_qty_is_the_largest_non_breaching_quantity(self, cap, on_hand, in_transit, qty):
 		context = _context(cap, on_hand, in_transit)
-		breaches, _accepted = evaluate([_line(qty)], context)
+		breaches = evaluate([_line(qty)], context)
 		if not breaches:
 			return
 
-		no_breaches, _accepted = evaluate([_line(breaches[0].allowed_qty)], context)
+		no_breaches = evaluate([_line(breaches[0].allowed_qty)], context)
 		self.assertEqual(no_breaches, [])
 
 	@given(caps, quantities, quantities, quantities, factors)
@@ -63,19 +63,19 @@ class TestStockCapProperties(IntegrationTestCase):
 		self, cap, on_hand, in_transit, purchase_qty, factor
 	):
 		context = _context(cap, on_hand, in_transit)
-		breaches, _accepted = evaluate([_line(purchase_qty * factor, factor)], context)
+		breaches = evaluate([_line(purchase_qty * factor, factor)], context)
 		if not breaches:
 			return
 
 		# Submit multiplies the typed purchase qty by the same raw factor (collect.py).
 		retyped = breaches[0].allowed_purchase_qty * factor
-		no_breaches, _accepted = evaluate([_line(retyped, factor)], context)
+		no_breaches = evaluate([_line(retyped, factor)], context)
 		self.assertEqual(no_breaches, [])
 
 	@given(caps, quantities, quantities, st.lists(st.tuples(quantities, factors), min_size=2, max_size=5))
 	def test_lines_of_one_item_are_capped_as_one_group(self, cap, on_hand, in_transit, rows):
 		lines = [_line(qty * factor, factor, idx) for idx, (qty, factor) in enumerate(rows, start=1)]
-		breaches, _accepted = evaluate(lines, _context(cap, on_hand, in_transit))
+		breaches = evaluate(lines, _context(cap, on_hand, in_transit))
 
 		counted = [line for line in lines if line.stock_qty > 0]
 		incoming = sum(line.stock_qty for line in counted)
@@ -91,21 +91,3 @@ class TestStockCapProperties(IntegrationTestCase):
 		if len({line.conversion_factor for line in counted}) > 1:
 			# No single purchase UOM to offer: the figure falls back to stock units.
 			self.assertEqual(breach.allowed_purchase_qty, breach.allowed_qty)
-
-	@given(caps, quantities, quantities, quantities, quantities)
-	def test_consumed_carries_headroom_into_the_next_evaluation(
-		self, cap, on_hand, in_transit, first, second
-	):
-		context = _context(cap, on_hand, in_transit)
-		_breaches, accepted = evaluate([_line(first)], context)
-		self.assertEqual(accepted, {(BRANCH, ITEM): first} if first > 0 else {})
-
-		breaches, _accepted = evaluate([_line(second)], context, consumed=accepted)
-		carried = accepted.get((BRANCH, ITEM), 0.0)
-		projected = flt_qty(on_hand + in_transit + carried + second)
-		self.assertEqual(bool(breaches), second > 0 and projected > flt_qty(cap))
-		if not breaches:
-			return
-
-		no_breaches, _accepted = evaluate([_line(breaches[0].allowed_qty)], context, consumed=accepted)
-		self.assertEqual(no_breaches, [])
