@@ -73,6 +73,7 @@ class TestAsnOrderIdentity(IntegrationTestCase):
 				"qty": 1,
 				"uom": finished_good.stock_uom,
 				"rate": finished_good.rate,
+				"order_row": 1,
 			},
 		)
 
@@ -139,6 +140,7 @@ class TestAsnOrderIdentity(IntegrationTestCase):
 				"qty": 1,
 				"uom": finished_good.stock_uom,
 				"rate": finished_good.rate,
+				"order_row": 1,
 			},
 		)
 		return asn, finished_good
@@ -235,6 +237,7 @@ class TestAsnOrderIdentity(IntegrationTestCase):
 				"qty": 1,
 				"uom": finished_good.stock_uom,
 				"rate": finished_good.rate,
+				"order_row": 1,
 			},
 		)
 
@@ -268,6 +271,7 @@ class TestJobAsnDesk(IntegrationTestCase):
 					"qty": 2,
 					"uom": finished_good.stock_uom,
 					"rate": finished_good.rate,
+					"order_row": 1,
 				}
 			],
 		)

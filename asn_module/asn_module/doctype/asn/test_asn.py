@@ -7,12 +7,16 @@ from unittest.mock import call, patch
 import frappe
 from frappe.utils import add_days, flt, nowdate, today
 
-from asn_module.asn_module.doctype.asn.asn import get_purchase_order_items
+from asn_module.asn_module.doctype.asn.asn import (
+	get_purchase_order_items,
+	get_subcontracting_order_items,
+)
 from asn_module.handlers.utils import fill_custom_fiscal_year
 from asn_module.qr_engine.scan_codes import normalize_scan_code
 from asn_module.templates.pages.asn_new_services import (
 	ParsedBulkRow,
 	PortalValidationError,
+	create_job_asn_for_supplier,
 	fetch_purchase_order_items,
 	validate_bulk_rows,
 )
@@ -970,6 +974,46 @@ class TestASN(IntegrationTestCase):
 
 		_rows, remaining = fetch_purchase_order_items([po.name])
 		self.assertEqual(remaining[po.items[0].name], 0)
+
+	def test_get_purchase_order_items_returns_the_order_row_of_each_open_line(self):
+		po = create_purchase_order(item_count=3, unique_items=True, qty=10)
+		make_test_asn(purchase_order=po, qty=10).insert(ignore_permissions=True)
+
+		self.assertEqual([line["order_row"] for line in get_purchase_order_items(po.name)], [2, 3])
+
+	def test_every_save_sets_the_order_row_from_the_order_line(self):
+		po = create_purchase_order()
+		asn = make_test_asn(purchase_order=po)
+		asn.insert(ignore_permissions=True)
+		self.assertEqual(asn.items[0].order_row, 1)
+
+		frappe.db.set_value("Purchase Order Item", po.items[0].name, "idx", 4)
+		asn.save(ignore_permissions=True)
+
+		self.assertEqual(asn.reload().items[0].order_row, 4)
+
+	def test_a_job_line_is_offered_and_saved_with_its_order_row(self):
+		from asn_module.handlers.tests.test_subcontracting import TestSubcontractingHandlers
+
+		order = TestSubcontractingHandlers()._make_integration_subcontracting_order()
+		line = order.items[0]
+		frappe.db.set_value("Subcontracting Order Item", line.name, "idx", 2)
+
+		self.assertEqual([r["order_row"] for r in get_subcontracting_order_items(order.name)], [2])
+
+		# The portal's way in: the supplier sends only the order line and the quantity.
+		asn = create_job_asn_for_supplier(
+			supplier=order.supplier,
+			subcontracting_order=order.name,
+			header={
+				"supplier_invoice_no": f"JOB-ROW-{frappe.generate_hash(length=8)}",
+				"supplier_invoice_date": today(),
+				"supplier_invoice_amount": flt(line.qty) * flt(line.rate),
+			},
+			lines=[{"subcontracting_order_item": line.name, "qty": flt(line.qty)}],
+		)
+
+		self.assertEqual(asn.items[0].order_row, 2)
 
 	def test_get_purchase_order_items_rejects_inaccessible_purchase_order(self):
 		with patch(

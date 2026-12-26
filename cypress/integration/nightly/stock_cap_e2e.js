@@ -61,11 +61,16 @@ context("ASN stock cap", { testIsolation: false }, () => {
 	const fillItemQty = (qty) => {
 		cy.fill_field("purchase_order", seeded.purchase_order, "Link");
 		cy.get_field("purchase_order", "Link").focus().blur();
-		// Picking the order loads its line into this row, quantity included. Typing the
-		// quantity before that lands mixes the two values.
 		cy.window()
-			.its("cur_frm.doc.items.0.item_code", { timeout: 20000 })
-			.should("eq", seeded.item_code);
+			.its("cur_frm.doc.items.0.purchase_order", { timeout: 20000 })
+			.should("eq", seeded.purchase_order);
+		cy.fill_field("item_code", seeded.item_code, "Link");
+		cy.get_field("item_code", "Link").blur();
+		// Picking the item loads its order line, quantity included. Typing the quantity
+		// before that lands mixes the two values.
+		cy.window()
+			.its("cur_frm.doc.items.0.purchase_order_item", { timeout: 20000 })
+			.should("not.be.empty");
 		cy.get_field("qty", "Float").clear();
 		cy.fill_field("qty", qty, "Float").focus().blur();
 		cy.window().its("cur_frm.doc.items.0.qty").should("eq", qty);

@@ -302,6 +302,7 @@ class ASN(WebsiteGenerator):
 					.select(
 						line_doctype.name,
 						line_doctype.parent,
+						line_doctype.idx,
 						line_doctype.item_code,
 						getattr(line_doctype, uom_field).as_("uom"),
 						order.supplier,
@@ -350,6 +351,7 @@ class ASN(WebsiteGenerator):
 							row.idx, row.uom, line.uom, _(order_doctype), line_name
 						)
 					)
+				row.order_row = line.idx
 
 	def _validate_po_qty(self):
 		rows_by_purchase_order_item = {}
@@ -804,6 +806,7 @@ def get_purchase_order_items(purchase_order: str, asn_name: str | None = None) -
 			"qty",
 			"uom",
 			"rate",
+			"idx as order_row",
 		],
 	)
 
@@ -829,6 +832,7 @@ def get_purchase_order_items(purchase_order: str, asn_name: str | None = None) -
 				"qty": offered_qty,
 				"uom": poi.uom,
 				"rate": poi.rate,
+				"order_row": poi.order_row,
 			}
 		)
 
@@ -868,6 +872,7 @@ def get_subcontracting_order_items(subcontracting_order: str, asn_name: str | No
 			"qty": remaining_by_item[line.name],
 			"uom": line.stock_uom,
 			"rate": line.rate,
+			"order_row": line.idx,
 		}
 		for line in order.items
 		if remaining_by_item[line.name] > 0

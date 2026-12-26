@@ -26,6 +26,10 @@ _Avoid_: Subcontract ASN, SCO ASN
 One item row on an ASN, traceable to one Purchase Order Item or one Subcontracting Order Item.
 _Avoid_: ASN row, line item, item
 
+**Order Row**:
+The row number of an ASN Line's order line on its Purchase Order or Subcontracting Order.
+_Avoid_: sr_no, line no, idx (the bulk upload column keeps its name `sr_no`)
+
 **Gate Pass Mode**:
 A site-wide switch, off unless the site turns it on. It is read when the ASN barcode or QR is scanned. When it is on, that scan creates a draft Gate Pass. When it is off, a Material ASN scan creates a draft Purchase Receipt and a Job ASN scan creates a draft Subcontracting Receipt.
 _Avoid_: a per-ASN flag, a Gate Pass Type
