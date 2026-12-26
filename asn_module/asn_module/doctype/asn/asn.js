@@ -1,3 +1,8 @@
+// A row saved before Order Row existed holds 0. Set on load: v15 grids copy the docfield before `setup`.
+// The blank is a space: on "" the v16 grid formats the value again without this formatter.
+frappe.meta.get_docfield("ASN Item", "order_row").formatter = (value, df, options) =>
+	value ? frappe.form.formatters.Int(value, df, options) : " ";
+
 frappe.ui.form.on("ASN", {
 	setup(frm) {
 		frm.set_query("purchase_order", "items", function () {
@@ -91,7 +96,8 @@ function order_field_of(row) {
 	return ORDER_FIELDS.find((field) => row[field]);
 }
 
-// An order's open lines, fetched once while the ASN is open. `lines` is empty until `loaded` resolves.
+// An order's open lines, fetched once while the ASN is open. `lines` is empty until `loaded` resolves,
+// and `loaded` resolves to nothing when the fetch fails.
 function order_lines(frm, order_field, order) {
 	const key = `${order_field}:${order}`;
 	frm.__order_lines = frm.__order_lines || {};
@@ -109,8 +115,11 @@ function order_lines(frm, order_field, order) {
 				error() {
 					delete frm.__order_lines[key];
 					frappe.msgprint(
-						__("Could not load the lines of {0}. Pick the item again.", [order])
+						__("Could not load the lines of {0}. Pick the item again.", [
+							frappe.utils.escape_html(order),
+						])
 					);
+					resolve();
 				},
 			});
 		});
@@ -121,10 +130,12 @@ function order_lines(frm, order_field, order) {
 function change_order(frm, cdt, cdn, order_field) {
 	const row = locals[cdt][cdn];
 	Object.assign(row, EMPTY_LINE, { item_code: "" });
-	frm.refresh_field("items");
 	if (row[order_field]) {
+		// A row has one order: a leftover one would decide which items the dropdown lists.
+		row[ORDER_FIELDS.find((field) => field !== order_field)] = "";
 		order_lines(frm, order_field, row[order_field]);
 	}
+	frm.refresh_field("items");
 }
 
 // Puts the row on the item's first open order line, by Order Row, that no other row uses.
@@ -142,6 +153,11 @@ async function pick_order_line(frm, cdt, cdn) {
 	const lines = await order_lines(frm, order_field, order).loaded;
 	// The row moved on to another item or order while the lines were loading.
 	if (row.item_code !== item_code || row[order_field] !== order) {
+		return;
+	}
+	if (!lines) {
+		row.item_code = "";
+		frm.refresh_field("items");
 		return;
 	}
 
@@ -171,9 +187,14 @@ async function pick_order_line(frm, cdt, cdn) {
 frappe.ui.form.on("ASN Item", {
 	items_add(frm, cdt, cdn) {
 		const row = locals[cdt][cdn];
+		// Only a duplicated row arrives with an item: it must not share the original's order line.
+		if (row.item_code && order_field_of(row)) {
+			pick_order_line(frm, cdt, cdn);
+			return;
+		}
 		const above = frm.doc.items[row.idx - 2];
 		const order_field = above && order_field_of(above);
-		// A duplicated row already has its order.
+		// A duplicated row may already have its order.
 		if (order_field && !order_field_of(row)) {
 			row[order_field] = above[order_field];
 			order_lines(frm, order_field, row[order_field]);

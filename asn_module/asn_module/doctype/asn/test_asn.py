@@ -993,9 +993,9 @@ class TestASN(IntegrationTestCase):
 		self.assertEqual(asn.reload().items[0].order_row, 4)
 
 	def test_a_job_line_is_offered_and_saved_with_its_order_row(self):
-		from asn_module.handlers.tests.test_subcontracting import TestSubcontractingHandlers
+		from asn_module.handlers.tests.test_subcontracting import make_integration_subcontracting_order
 
-		order = TestSubcontractingHandlers()._make_integration_subcontracting_order()
+		order = make_integration_subcontracting_order()
 		line = order.items[0]
 		frappe.db.set_value("Subcontracting Order Item", line.name, "idx", 2)
 

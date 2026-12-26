@@ -26,6 +26,11 @@ def patch_subcontracting_incoming_rate(return_value):
 	return patch(f"erpnext.controllers.subcontracting_controller.{name}", return_value=return_value)
 
 
+def make_integration_subcontracting_order(*, po_item_code=None):
+	"""A submitted, open Subcontracting Order with one finished good line."""
+	return TestSubcontractingHandlers()._make_integration_subcontracting_order(po_item_code=po_item_code)
+
+
 class TestSubcontractingHandlers(IntegrationTestCase):
 	def _ensure_item(self, item_code: str, *, is_stock_item: int = 1):
 		if frappe.db.exists("Item", item_code):
