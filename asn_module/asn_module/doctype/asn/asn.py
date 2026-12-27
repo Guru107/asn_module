@@ -8,7 +8,7 @@ from frappe import _
 from frappe.model.document import Document
 from frappe.query_builder import DocType
 from frappe.query_builder.functions import Function, IfNull, Sum
-from frappe.utils import cint, flt, today
+from frappe.utils import cint, escape_html, flt, today
 from frappe.website.website_generator import WebsiteGenerator
 
 from asn_module.handlers.purchase_receipt import asn_dispatch_action_key
@@ -377,6 +377,7 @@ class ASN(WebsiteGenerator):
 		qty_state = _purchase_order_item_qty_state(po_qty_by_item, exclude_asn_name=self.name or None)
 
 		for purchase_order_item, rows in rows_by_purchase_order_item.items():
+			_validate_one_row_per_batch(purchase_order_item, rows)
 			po_qty = po_qty_by_item[purchase_order_item]
 			current_qty = sum(flt(row.qty) for row in rows)
 			# Net received already includes receipts against this ASN. Add back only the
@@ -477,6 +478,29 @@ class ASN(WebsiteGenerator):
 			return
 
 		throw_stock_cap_exceeded(breaches)
+
+
+def _validate_one_row_per_batch(purchase_order_item: str, rows: list) -> None:
+	"""Rows may split a Purchase Order line only by batch: each becomes its own receipt row."""
+	rows_by_batch: dict[str, list] = {}
+	for row in rows:
+		# casefold: Batch names are case-insensitive in the database.
+		rows_by_batch.setdefault((row.batch_no or "").strip().casefold(), []).append(row)
+
+	for batch, same_batch in rows_by_batch.items():
+		if len(same_batch) < 2:
+			continue
+		row_numbers = ", ".join(str(row.idx) for row in same_batch)
+		order_line = escape_html(purchase_order_item)
+		if batch:
+			message = _("Rows {0}: duplicate Purchase Order line {1} with batch {2} is not allowed.").format(
+				row_numbers, order_line, escape_html(same_batch[0].batch_no.strip())
+			)
+		else:
+			message = _("Rows {0}: duplicate Purchase Order line {1} without a batch is not allowed.").format(
+				row_numbers, order_line
+			)
+		frappe.throw(message)
 
 
 _PO_STATUSES_WITH_NO_SHIPPED_QTY = ("Closed", "On Hold")

@@ -233,25 +233,31 @@ def make_test_asn(*, purchase_order=None, supplier=None, supplier_invoice_no=Non
 	)
 
 
+def _append_po_line(asn, po_item, *, qty, batch_no=None):
+	asn.append(
+		"items",
+		{
+			"purchase_order": po_item.parent,
+			"purchase_order_item": po_item.name,
+			"item_code": po_item.item_code,
+			"qty": qty,
+			"uom": po_item.uom,
+			"rate": po_item.rate,
+			"batch_no": batch_no,
+		},
+	)
+
+
 def make_test_asn_with_two_items(*, purchase_order=None, supplier=None, supplier_invoice_no=None, qty=5):
+	"""An ASN on the first two lines of a Purchase Order, which must have both."""
+	po = purchase_order or create_purchase_order(item_count=2, unique_items=True)
 	asn = make_test_asn(
-		purchase_order=purchase_order,
+		purchase_order=po,
 		supplier=supplier,
 		supplier_invoice_no=supplier_invoice_no,
 		qty=qty,
 	)
-	first_item = asn.items[0]
-	asn.append(
-		"items",
-		{
-			"purchase_order": first_item.purchase_order,
-			"purchase_order_item": first_item.purchase_order_item,
-			"item_code": first_item.item_code,
-			"qty": qty,
-			"uom": first_item.uom,
-			"rate": first_item.rate,
-		},
-	)
+	_append_po_line(asn, po.items[1], qty=qty)
 	return asn
 
 
@@ -538,20 +544,45 @@ class TestASN(IntegrationTestCase):
 	def test_insert_allows_duplicate_po_item_rows_within_remaining_po_qty(self):
 		po = create_purchase_order(qty=10)
 		asn = make_test_asn(purchase_order=po, qty=4)
-		po_item = po.items[0]
-		asn.append(
-			"items",
-			{
-				"purchase_order": po.name,
-				"purchase_order_item": po_item.name,
-				"item_code": po_item.item_code,
-				"qty": 5,
-				"uom": po_item.uom,
-				"rate": po_item.rate,
-			},
-		)
+		asn.items[0].batch_no = "B1"
+		_append_po_line(asn, po.items[0], qty=5, batch_no="B2")
 
 		asn.insert(ignore_permissions=True)
+
+	def test_insert_rejects_two_rows_of_one_po_line_with_the_same_batch(self):
+		po = create_purchase_order(qty=10)
+		asn = make_test_asn(purchase_order=po, qty=4)
+		asn.items[0].batch_no = "B1"
+		_append_po_line(asn, po.items[0], qty=5, batch_no=" b1 ")
+
+		with self.assertRaises(frappe.ValidationError) as raised:
+			asn.insert(ignore_permissions=True)
+		self.assertIn(
+			f"Rows 1, 2: duplicate Purchase Order line {po.items[0].name} with batch B1 is not allowed.",
+			str(raised.exception),
+		)
+
+	def test_duplicate_batch_message_escapes_the_batch(self):
+		po = create_purchase_order(qty=10)
+		asn = make_test_asn(purchase_order=po, qty=4)
+		asn.items[0].batch_no = "<b>"
+		_append_po_line(asn, po.items[0], qty=5, batch_no="<b>")
+
+		with self.assertRaises(frappe.ValidationError) as raised:
+			asn.insert(ignore_permissions=True)
+		self.assertIn("with batch &lt;b&gt; is not allowed.", str(raised.exception))
+
+	def test_insert_rejects_two_rows_of_one_po_line_without_a_batch(self):
+		po = create_purchase_order(qty=10)
+		asn = make_test_asn(purchase_order=po, qty=4)
+		_append_po_line(asn, po.items[0], qty=5, batch_no="  ")
+
+		with self.assertRaises(frappe.ValidationError) as raised:
+			asn.insert(ignore_permissions=True)
+		self.assertIn(
+			f"Rows 1, 2: duplicate Purchase Order line {po.items[0].name} without a batch is not allowed.",
+			str(raised.exception),
+		)
 
 	def test_insert_rejects_aggregate_po_qty_across_active_asns_and_duplicate_rows(self):
 		po = create_purchase_order(qty=10)
@@ -559,21 +590,12 @@ class TestASN(IntegrationTestCase):
 		existing.insert(ignore_permissions=True)
 
 		asn = make_test_asn(purchase_order=po, qty=3)
-		po_item = po.items[0]
-		asn.append(
-			"items",
-			{
-				"purchase_order": po.name,
-				"purchase_order_item": po_item.name,
-				"item_code": po_item.item_code,
-				"qty": 2,
-				"uom": po_item.uom,
-				"rate": po_item.rate,
-			},
-		)
+		asn.items[0].batch_no = "B1"
+		_append_po_line(asn, po.items[0], qty=2, batch_no="B2")
 
-		with self.assertRaises(frappe.ValidationError):
+		with self.assertRaises(frappe.ValidationError) as raised:
 			asn.insert(ignore_permissions=True)
+		self.assertIn("Shipped qty 5.0 exceeds remaining PO qty 4.0", str(raised.exception))
 
 	def test_validate_leaves_a_blank_supplier_invoice_amount(self):
 		po = create_purchase_order(qty=2, rate=100)
@@ -1462,13 +1484,16 @@ class TestRemainingQtyAfterReturn(IntegrationTestCase):
 
 	def test_two_asn_lines_for_one_purchase_order_item_are_summed(self):
 		po = self._submitted_purchase_order(qty=10)
-		over = make_test_asn_with_two_items(purchase_order=po, qty=6)
+		over = make_test_asn(purchase_order=po, qty=6)
+		over.items[0].batch_no = "B1"
+		_append_po_line(over, po.items[0], qty=6, batch_no="B2")
 		with self.assertRaises(frappe.ValidationError) as raised:
 			over.insert(ignore_permissions=True)
 		self.assertIn("Shipped qty 12.0 exceeds remaining PO qty 10.0", str(raised.exception))
 
-		fitting = make_test_asn_with_two_items(purchase_order=po, qty=4)
-		fitting.items[1].qty = 6
+		fitting = make_test_asn(purchase_order=po, qty=4)
+		fitting.items[0].batch_no = "B1"
+		_append_po_line(fitting, po.items[0], qty=6, batch_no="B2")
 		fitting.insert(ignore_permissions=True)
 		self.assertEqual(self._offered_qty(po), 0)
 
