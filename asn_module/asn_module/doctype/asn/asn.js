@@ -1,3 +1,8 @@
+// A row saved before Order Row existed holds 0. Set on load: v15 grids copy the docfield before `setup`.
+// The blank is a space: on "" the v16 grid formats the value again without this formatter.
+frappe.meta.get_docfield("ASN Item", "order_row").formatter = (value, df, options) =>
+	value ? frappe.form.formatters.Int(value, df, options) : " ";
+
 frappe.ui.form.on("ASN", {
 	setup(frm) {
 		frm.set_query("purchase_order", "items", function () {
@@ -18,6 +23,13 @@ frappe.ui.form.on("ASN", {
 				},
 			};
 		});
+		frm.set_query("item_code", "items", function (doc, cdt, cdn) {
+			const row = locals[cdt][cdn];
+			const order_field = order_field_of(row);
+			const lines = order_field ? order_lines(frm, order_field, row[order_field]).lines : [];
+			const items = [...new Set(lines.map((line) => line.item_code))];
+			return { filters: { name: ["in", items.length ? items : [""]] } };
+		});
 	},
 
 	refresh(frm) {
@@ -25,6 +37,16 @@ frappe.ui.form.on("ASN", {
 		if (frm.__last_supplier_doc !== frm.doc.name) {
 			frm.__last_supplier_doc = frm.doc.name;
 			frm.__last_supplier = frm.doc.supplier;
+			frm.__order_lines = {};
+		}
+		// Load ahead: the item dropdown's query cannot wait for the server.
+		if (frm.doc.docstatus === 0) {
+			(frm.doc.items || []).forEach((row) => {
+				const order_field = order_field_of(row);
+				if (order_field) {
+					order_lines(frm, order_field, row[order_field]);
+				}
+			});
 		}
 	},
 
@@ -58,50 +80,137 @@ frappe.ui.form.on("ASN", {
 	},
 });
 
-// Fills the row with the order's first open line and adds a row for each other open line.
-function load_order_items(frm, row, order_field) {
-	// Rows generated from order items already carry the order line; skip re-fetch loops.
-	if (!row[order_field] || row[`${order_field}_item`] || frm.__is_loading_order_items) {
+const ORDER_FIELDS = ["purchase_order", "subcontracting_order"];
+// What a row takes from its order line.
+const EMPTY_LINE = {
+	purchase_order_item: "",
+	subcontracting_order_item: "",
+	item_name: "",
+	qty: null,
+	uom: "",
+	rate: null,
+	order_row: null,
+};
+
+function order_field_of(row) {
+	return ORDER_FIELDS.find((field) => row[field]);
+}
+
+// An order's open lines, fetched once while the ASN is open. `lines` is empty until `loaded` resolves,
+// and `loaded` resolves to nothing when the fetch fails.
+function order_lines(frm, order_field, order) {
+	const key = `${order_field}:${order}`;
+	frm.__order_lines = frm.__order_lines || {};
+	if (!frm.__order_lines[key]) {
+		const entry = (frm.__order_lines[key] = { lines: [] });
+		entry.loaded = new Promise((resolve) => {
+			frappe.call({
+				type: "GET",
+				method: `asn_module.asn_module.doctype.asn.asn.get_${order_field}_items`,
+				args: { [order_field]: order, asn_name: frm.doc.name },
+				callback(r) {
+					entry.lines = r.message || [];
+					resolve(entry.lines);
+				},
+				error() {
+					delete frm.__order_lines[key];
+					frappe.msgprint(
+						__("Could not load the lines of {0}. Pick the item again.", [
+							frappe.utils.escape_html(order),
+						])
+					);
+					resolve();
+				},
+			});
+		});
+	}
+	return frm.__order_lines[key];
+}
+
+function change_order(frm, cdt, cdn, order_field) {
+	const row = locals[cdt][cdn];
+	Object.assign(row, EMPTY_LINE, { item_code: "" });
+	if (row[order_field]) {
+		// A row has one order: a leftover one would decide which items the dropdown lists.
+		row[ORDER_FIELDS.find((field) => field !== order_field)] = "";
+		order_lines(frm, order_field, row[order_field]);
+	}
+	frm.refresh_field("items");
+}
+
+// Puts the row on the item's first open order line, by Order Row, that no other row uses.
+async function pick_order_line(frm, cdt, cdn) {
+	const row = locals[cdt][cdn];
+	const item_code = row.item_code;
+	const order_field = order_field_of(row);
+	const order = row[order_field];
+	Object.assign(row, EMPTY_LINE);
+	frm.refresh_field("items");
+	if (!item_code || !order) {
 		return;
 	}
-	frm.__is_loading_order_items = true;
 
-	frappe.call({
-		type: "GET",
-		method: `asn_module.asn_module.doctype.asn.asn.get_${order_field}_items`,
-		args: { [order_field]: row[order_field], asn_name: frm.doc.name },
-		callback(r) {
-			try {
-				if (!r.message || !r.message.length) {
-					return;
-				}
+	const lines = await order_lines(frm, order_field, order).loaded;
+	// The row moved on to another item or order while the lines were loading.
+	if (row.item_code !== item_code || row[order_field] !== order) {
+		return;
+	}
+	if (!lines) {
+		row.item_code = "";
+		frm.refresh_field("items");
+		return;
+	}
 
-				const [first_item, ...remaining_items] = r.message;
-				Object.assign(row, first_item);
-				remaining_items.forEach((item) => {
-					const new_row = frm.add_child("items");
-					Object.assign(new_row, item);
-				});
-
-				frm.refresh_field("items");
-			} finally {
-				frm.__is_loading_order_items = false;
-			}
-		},
-		error() {
-			frm.__is_loading_order_items = false;
-		},
-	});
+	const line_field = `${order_field}_item`;
+	const item_lines = lines.filter((line) => line.item_code === item_code);
+	const others = frm.doc.items.filter((other) => other.name !== row.name);
+	const free = item_lines.find(
+		(line) => !others.some((other) => other[line_field] === line[line_field])
+	);
+	if (free) {
+		Object.assign(row, free);
+	} else {
+		const taken = others.find((other) =>
+			item_lines.some((line) => line[line_field] === other[line_field])
+		);
+		const item = frappe.utils.escape_html(item_code);
+		frappe.msgprint(
+			taken
+				? __("{0} is already on line {1}", [item, taken.idx])
+				: __("{0} has no open line on {1}", [item, frappe.utils.escape_html(order)])
+		);
+		row.item_code = "";
+	}
+	frm.refresh_field("items");
 }
 
 frappe.ui.form.on("ASN Item", {
+	items_add(frm, cdt, cdn) {
+		const row = locals[cdt][cdn];
+		// Only a duplicated row arrives with an item: it must not share the original's order line.
+		if (row.item_code && order_field_of(row)) {
+			pick_order_line(frm, cdt, cdn);
+			return;
+		}
+		const above = frm.doc.items[row.idx - 2];
+		const order_field = above && order_field_of(above);
+		// A duplicated row may already have its order.
+		if (order_field && !order_field_of(row)) {
+			row[order_field] = above[order_field];
+			// Add Row renders the row editor before this handler runs.
+			frm.refresh_field("items");
+		}
+	},
+
 	purchase_order(frm, cdt, cdn) {
-		load_order_items(frm, locals[cdt][cdn], "purchase_order");
+		change_order(frm, cdt, cdn, "purchase_order");
 	},
 
 	subcontracting_order(frm, cdt, cdn) {
-		load_order_items(frm, locals[cdt][cdn], "subcontracting_order");
+		change_order(frm, cdt, cdn, "subcontracting_order");
 	},
+
+	item_code: pick_order_line,
 
 	qty(frm, cdt, cdn) {
 		const row = locals[cdt][cdn];

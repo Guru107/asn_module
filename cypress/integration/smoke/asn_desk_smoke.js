@@ -15,7 +15,66 @@ context("ASN desk", () => {
 		);
 	});
 
-	it("fills the row when a Subcontracting Order is picked", () => {
+	const open_new_asn = () => {
+		cy.visit(route("asn/new"));
+		cy.window().its("cur_frm.doctype", { timeout: 20000 }).should("eq", "ASN");
+		cy.window().then((win) => {
+			if (!win.cur_frm.doc.items?.length) {
+				win.cur_frm.add_child("items");
+				win.cur_frm.refresh_field("items");
+			}
+		});
+	};
+	const set_line = (index, fieldname, value) =>
+		cy.window().then((win) => {
+			const row = win.cur_frm.doc.items[index];
+			return win.frappe.model.set_value(row.doctype, row.name, fieldname, value);
+		});
+	const line = (index) => cy.window().its(`cur_frm.doc.items.${index}`);
+	const add_line = () =>
+		cy.window().then((win) => {
+			win.cur_frm.fields_dict.items.grid.add_new_row();
+		});
+	// The grid's "Duplicate row".
+	const duplicate_line = (index) =>
+		cy.window().then((win) => {
+			win.cur_frm.fields_dict.items.grid.grid_rows[index].insert(false, true, true);
+		});
+	const order_line = (purchase_order, order_row, item_code, qty) => ({
+		purchase_order,
+		purchase_order_item: `line-${order_row}`,
+		item_code,
+		qty,
+		uom: "Nos",
+		rate: 10,
+		order_row,
+	});
+	// What the item dropdown of one ASN Line offers, in that line's row form.
+	const dropdown_of = (index, items) => {
+		const field = '.form-in-grid [data-fieldname="item_code"]';
+		const open_row = (show) =>
+			cy.window().then((win) => {
+				win.cur_frm.fields_dict.items.grid.grid_rows[index].toggle_view(show);
+			});
+		open_row(true);
+		// The row form focuses its first field late; typing before that lands in the order.
+		cy.get('.form-in-grid input[data-fieldname="purchase_order"]').should("be.focused");
+		cy.get(`${field} input`).click().type("_Test ASN");
+		cy.get(`${field} .awesomplete [role="option"]`).should((options) => {
+			const offered = [...options]
+				.map((option) => option.innerText)
+				.filter((text) => text.includes("_Test ASN Item") && !/^Filter/.test(text));
+			expect(offered).to.have.length(items.length);
+			items.forEach((item) => {
+				expect(offered.filter((text) => text.includes(item))).to.have.length(1);
+			});
+		});
+		// Leave no half-typed item behind: it would be validated after the row is closed.
+		cy.get(`${field} input`).clear().blur();
+		open_row(false);
+	};
+
+	it("fills the row when an item of a Subcontracting Order is picked", () => {
 		cy.intercept("GET", "/api/method/*.get_subcontracting_order_items*", {
 			message: [
 				{
@@ -24,23 +83,182 @@ context("ASN desk", () => {
 					item_code: "FG-1",
 					qty: 7,
 					uom: "Nos",
+					order_row: 1,
 				},
 			],
 		}).as("order_items");
 
-		cy.visit(route("asn/new"));
-		cy.window().its("cur_frm.doctype", { timeout: 20000 }).should("eq", "ASN");
-		cy.window().then((win) => {
-			const frm = win.cur_frm;
-			const row = frm.doc.items?.[0] || frm.add_child("items");
-			win.frappe.model.set_value(row.doctype, row.name, "subcontracting_order", "SCO-1");
-		});
+		open_new_asn();
+		set_line(0, "subcontracting_order", "SCO-1");
 		cy.wait("@order_items");
-		cy.window().its("cur_frm.doc.items.0").should("include", {
+		line(0).should((row) => expect(row.item_code || "").to.eq(""));
+		set_line(0, "item_code", "FG-1");
+		line(0).should("include", {
 			subcontracting_order_item: "line-1",
 			item_code: "FG-1",
 			qty: 7,
+			uom: "Nos",
+			order_row: 1,
 		});
+	});
+
+	it("adds no lines for a picked order and fills the order line of each picked item", () => {
+		cy.seed_context("asn_module.utils.cypress_helpers.seed_po_idx_order_context").then(
+			(ctx) => {
+				open_new_asn();
+				set_line(0, "purchase_order", ctx.purchase_order);
+				dropdown_of(0, ctx.item_codes);
+				cy.window().its("cur_frm.doc.items.length").should("eq", 1);
+
+				// The rows were created out of order, so Order Row has to come from idx.
+				set_line(0, "item_code", ctx.item_codes[2]);
+				line(0).should("include", { order_row: 3, qty: 5, rate: 500 });
+				line(0).its("uom").should("not.be.empty");
+				line(0).its("purchase_order_item").should("not.be.empty");
+				cy.contains('.grid-row[data-idx="1"] [data-fieldname="order_row"]', "3");
+			}
+		);
+	});
+
+	it("takes the next order row for a repeated item and clears a row on a new order", () => {
+		cy.seed_context("asn_module.utils.cypress_helpers.seed_po_idx_order_context").then(
+			(ctx) => {
+				const [first, second] = ctx.item_codes;
+				// The third item has no Remaining Qty, so the server leaves it out.
+				cy.intercept("GET", "/api/method/*.get_purchase_order_items*", {
+					message: [
+						order_line(ctx.purchase_order, 1, first, 4),
+						order_line(ctx.purchase_order, 2, second, 6),
+						order_line(ctx.purchase_order, 3, first, 8),
+					],
+				}).as("order_items");
+
+				open_new_asn();
+				set_line(0, "purchase_order", ctx.purchase_order);
+				cy.wait("@order_items");
+				dropdown_of(0, [first, second]);
+				set_line(0, "item_code", first);
+				line(0).should("include", { order_row: 1, qty: 4 });
+
+				add_line();
+				line(1).should("include", { purchase_order: ctx.purchase_order });
+				set_line(1, "item_code", first);
+				line(1).should("include", { order_row: 3, qty: 8 });
+
+				add_line();
+				set_line(2, "item_code", first);
+				cy.contains(".modal.show", `${first} is already on line 1`);
+				line(2).should("include", { item_code: "", order_row: null });
+				cy.window().its("cur_dialog").should("exist");
+				cy.get(".modal.show .btn-modal-close").click();
+
+				set_line(1, "item_code", second);
+				line(1).should("include", {
+					purchase_order_item: "line-2",
+					order_row: 2,
+					qty: 6,
+				});
+
+				set_line(1, "purchase_order", "");
+				line(1).should("include", {
+					item_code: "",
+					purchase_order_item: "",
+					qty: null,
+					uom: "",
+					rate: null,
+					order_row: null,
+				});
+				cy.window().its("cur_frm.doc.items.length").should("eq", 3);
+			}
+		);
+	});
+
+	it("gives a duplicated row its own order line", () => {
+		cy.intercept("GET", "/api/method/*.get_purchase_order_items*", {
+			message: [order_line("PO-1", 1, "FG-1", 4), order_line("PO-1", 2, "FG-1", 8)],
+		});
+
+		open_new_asn();
+		set_line(0, "purchase_order", "PO-1");
+		set_line(0, "item_code", "FG-1");
+		line(0).should("include", { purchase_order_item: "line-1" });
+
+		duplicate_line(0);
+		line(1).should("include", { purchase_order_item: "line-2", order_row: 2, qty: 8 });
+
+		duplicate_line(1);
+		cy.contains(".modal.show", "FG-1 is already on line 1");
+		line(2).should("include", {
+			purchase_order: "PO-1",
+			purchase_order_item: "",
+			item_code: "",
+		});
+	});
+
+	it("shows the order of the line above in the row editor that Add Row opens", () => {
+		cy.intercept("GET", "/api/method/*_order_items*", { message: [] });
+
+		open_new_asn();
+		set_line(0, "purchase_order", "PO-1");
+		// v16's sticky header covers the button wherever Cypress scrolls it.
+		cy.get('[data-fieldname="items"] .grid-add-row').click({ force: true });
+		cy.get('.form-in-grid input[data-fieldname="purchase_order"]').should(
+			"have.value",
+			"PO-1"
+		);
+	});
+
+	it("keeps only the order set last on a row", () => {
+		cy.intercept("GET", "/api/method/*_order_items*", { message: [] });
+
+		open_new_asn();
+		set_line(0, "purchase_order", "PO-1");
+		add_line();
+		line(1).should("include", { purchase_order: "PO-1" });
+		set_line(1, "subcontracting_order", "SCO-1");
+		line(1).should("include", { purchase_order: "", subcontracting_order: "SCO-1" });
+		set_line(1, "purchase_order", "PO-1");
+		line(1).should("include", { purchase_order: "PO-1", subcontracting_order: "" });
+	});
+
+	it("clears the item when the order lines fail to load, so it can be picked again", () => {
+		const url = "/api/method/*.get_purchase_order_items*";
+		const order = "PO-<b>1</b>";
+		cy.intercept("GET", url, { message: [order_line(order, 1, "FG-1", 4)] });
+		// Slow enough for the pick to be waiting on this load when it fails.
+		cy.intercept({ method: "GET", url, times: 1 }, { statusCode: 500, delay: 1000, body: {} });
+
+		open_new_asn();
+		// set_line on the order would wait for the load to end; the pick has to start before that.
+		cy.window().then((win) => {
+			const row = win.cur_frm.doc.items[0];
+			win.frappe.model.set_value(row.doctype, row.name, "purchase_order", order);
+		});
+		set_line(0, "item_code", "FG-1");
+		cy.contains(".modal.show", `Could not load the lines of ${order}`);
+		line(0).should("include", { item_code: "" });
+
+		set_line(0, "item_code", "FG-1");
+		line(0).should("include", { purchase_order_item: "line-1", qty: 4 });
+	});
+
+	it("shows a blank Order Row for a row saved without one", () => {
+		open_new_asn();
+		cy.window().then((win) => {
+			win.cur_frm.doc.items[0].order_row = 0;
+			win.cur_frm.refresh_field("items");
+		});
+		cy.get('.grid-row[data-idx="1"] [data-fieldname="order_row"] .static-area')
+			.invoke("text")
+			.invoke("trim")
+			.should("eq", "");
+		cy.window().then((win) => {
+			win.cur_frm.fields_dict.items.grid.grid_rows[0].toggle_view(true);
+		});
+		cy.get('.form-in-grid [data-fieldname="order_row"] .control-value')
+			.invoke("text")
+			.invoke("trim")
+			.should("eq", "");
 	});
 
 	it("shows the real status in the list and on the form badge", () => {
@@ -60,30 +278,6 @@ context("ASN desk", () => {
 				cy.get(".page-head .indicator-pill, .page-head .es-badge", {
 					timeout: 20000,
 				}).should("contain", "Closed");
-			}
-		);
-	});
-
-	it("lists a purchase order's items in idx order, not creation order", () => {
-		cy.seed_context("asn_module.utils.cypress_helpers.seed_po_idx_order_context").then(
-			(ctx) => {
-				cy.visit(route("asn/new"));
-				cy.window().its("cur_frm.doctype", { timeout: 20000 }).should("eq", "ASN");
-				cy.window().then((win) => {
-					const frm = win.cur_frm;
-					const row = frm.doc.items?.[0] || frm.add_child("items");
-					win.frappe.model.set_value(
-						row.doctype,
-						row.name,
-						"purchase_order",
-						ctx.purchase_order
-					);
-				});
-				cy.window().should((win) => {
-					expect(win.cur_frm.doc.items.map((row) => row.item_code)).to.deep.equal(
-						ctx.item_codes
-					);
-				});
 			}
 		);
 	});

@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Each ASN Line shows its Order Row: the row number of its order line on the Purchase Order or Subcontracting Order. It is filled on every save, from the desk, the portal or bulk upload. Lines saved before this change show it blank until they are saved again.
+
+### Changed
+
+- On the desk ASN form, picking a Purchase Order or Subcontracting Order no longer adds a line for every open order line. Pick the order, then pick the item from a list of that order's items with Remaining Qty left. The line takes its UOM, rate and quantity from the order line, and a new line starts with the order of the line above.
+
 ## [1.3.0] - 2026-12-26
 
 ### Added
