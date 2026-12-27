@@ -195,6 +195,19 @@ context("ASN desk", () => {
 		});
 	});
 
+	it("shows the order of the line above in the row editor that Add Row opens", () => {
+		cy.intercept("GET", "/api/method/*_order_items*", { message: [] });
+
+		open_new_asn();
+		set_line(0, "purchase_order", "PO-1");
+		// v16's sticky header covers the button wherever Cypress scrolls it.
+		cy.get('[data-fieldname="items"] .grid-add-row').click({ force: true });
+		cy.get('.form-in-grid input[data-fieldname="purchase_order"]').should(
+			"have.value",
+			"PO-1"
+		);
+	});
+
 	it("keeps only the order set last on a row", () => {
 		cy.intercept("GET", "/api/method/*_order_items*", { message: [] });
 
