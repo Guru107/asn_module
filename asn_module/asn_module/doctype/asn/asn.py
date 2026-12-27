@@ -283,6 +283,7 @@ class ASN(WebsiteGenerator):
 		client-side supplier filter is not a check, and the order line decides the
 		item and UOM. Runs after the quantity checks, which already refuse shipping
 		against a missing line or a Closed / On Hold order with their own messages.
+		Also sets each row's Order Row from its order line.
 		"""
 		for order_doctype in ("Purchase Order", "Subcontracting Order"):
 			order_field = frappe.scrub(order_doctype)

@@ -197,7 +197,6 @@ frappe.ui.form.on("ASN Item", {
 		// A duplicated row may already have its order.
 		if (order_field && !order_field_of(row)) {
 			row[order_field] = above[order_field];
-			order_lines(frm, order_field, row[order_field]);
 		}
 	},
 

@@ -35,6 +35,11 @@ context("ASN desk", () => {
 		cy.window().then((win) => {
 			win.cur_frm.fields_dict.items.grid.add_new_row();
 		});
+	// The grid's "Duplicate row".
+	const duplicate_line = (index) =>
+		cy.window().then((win) => {
+			win.cur_frm.fields_dict.items.grid.grid_rows[index].insert(false, true, true);
+		});
 	const order_line = (purchase_order, order_row, item_code, qty) => ({
 		purchase_order,
 		purchase_order_item: `line-${order_row}`,
@@ -167,12 +172,6 @@ context("ASN desk", () => {
 			}
 		);
 	});
-
-	// The grid's "Duplicate row".
-	const duplicate_line = (index) =>
-		cy.window().then((win) => {
-			win.cur_frm.fields_dict.items.grid.grid_rows[index].insert(false, true, true);
-		});
 
 	it("gives a duplicated row its own order line", () => {
 		cy.intercept("GET", "/api/method/*.get_purchase_order_items*", {
