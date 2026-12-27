@@ -562,6 +562,16 @@ class TestASN(IntegrationTestCase):
 			str(raised.exception),
 		)
 
+	def test_duplicate_batch_message_escapes_the_batch(self):
+		po = create_purchase_order(qty=10)
+		asn = make_test_asn(purchase_order=po, qty=4)
+		asn.items[0].batch_no = "<b>"
+		_append_po_line(asn, po.items[0], qty=5, batch_no="<b>")
+
+		with self.assertRaises(frappe.ValidationError) as raised:
+			asn.insert(ignore_permissions=True)
+		self.assertIn("with batch &lt;b&gt; is not allowed.", str(raised.exception))
+
 	def test_insert_rejects_two_rows_of_one_po_line_without_a_batch(self):
 		po = create_purchase_order(qty=10)
 		asn = make_test_asn(purchase_order=po, qty=4)

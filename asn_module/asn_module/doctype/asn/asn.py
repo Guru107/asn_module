@@ -8,7 +8,7 @@ from frappe import _
 from frappe.model.document import Document
 from frappe.query_builder import DocType
 from frappe.query_builder.functions import Function, IfNull, Sum
-from frappe.utils import cint, flt, today
+from frappe.utils import cint, escape_html, flt, today
 from frappe.website.website_generator import WebsiteGenerator
 
 from asn_module.handlers.purchase_receipt import asn_dispatch_action_key
@@ -491,12 +491,14 @@ def _validate_one_row_per_batch(purchase_order_item: str, rows: list) -> None:
 		if len(same_batch) < 2:
 			continue
 		qualifier = (
-			_("with batch {0}").format(same_batch[0].batch_no.strip()) if batch else _("without a batch")
+			_("with batch {0}").format(escape_html(same_batch[0].batch_no.strip()))
+			if batch
+			else _("without a batch")
 		)
 		frappe.throw(
 			_("Rows {0}: duplicate Purchase Order line {1} {2} is not allowed.").format(
 				", ".join(str(row.idx) for row in same_batch),
-				purchase_order_item,
+				escape_html(purchase_order_item),
 				qualifier,
 			)
 		)
