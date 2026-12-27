@@ -1324,7 +1324,15 @@ class TestMaterialGatePassScan(IntegrationTestCase):
 		self, submit: bool = True
 	) -> tuple[Document, str]:
 		"""ASN with two lines (4 and 6) on one Purchase Order Item, through a submitted Gate Pass."""
-		purchase_order = create_purchase_order(qty=10)
+		# Two ASN lines may share an order line only by batch. Own item, as below (#190).
+		item_code = _ensure_item("_Test ASN Batch Item")
+		frappe.db.set_value("Item", item_code, "has_batch_no", 1, update_modified=False)
+		purchase_order = create_purchase_order(qty=10, item_code=item_code)
+		batch_ids = [f"BATCH-{frappe.generate_hash(length=6)}" for _i in range(2)]
+		for batch_id in batch_ids:
+			frappe.get_doc({"doctype": "Batch", "batch_id": batch_id, "item": item_code}).insert(
+				ignore_permissions=True
+			)
 		po_item = purchase_order.items[0]
 		asn = frappe.get_doc(
 			{
@@ -1343,8 +1351,9 @@ class TestMaterialGatePassScan(IntegrationTestCase):
 						"qty": qty,
 						"uom": po_item.uom,
 						"rate": po_item.rate,
+						"batch_no": batch_id,
 					}
-					for qty in (4, 6)
+					for qty, batch_id in zip((4, 6), batch_ids, strict=True)
 				],
 			}
 		)

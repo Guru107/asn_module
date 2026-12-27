@@ -377,6 +377,7 @@ class ASN(WebsiteGenerator):
 		qty_state = _purchase_order_item_qty_state(po_qty_by_item, exclude_asn_name=self.name or None)
 
 		for purchase_order_item, rows in rows_by_purchase_order_item.items():
+			_validate_one_row_per_batch(purchase_order_item, rows)
 			po_qty = po_qty_by_item[purchase_order_item]
 			current_qty = sum(flt(row.qty) for row in rows)
 			# Net received already includes receipts against this ASN. Add back only the
@@ -477,6 +478,28 @@ class ASN(WebsiteGenerator):
 			return
 
 		throw_stock_cap_exceeded(breaches)
+
+
+def _validate_one_row_per_batch(purchase_order_item: str, rows: list) -> None:
+	"""Rows may split a Purchase Order line only by batch: each becomes its own receipt row."""
+	rows_by_batch: dict[str, list] = {}
+	for row in rows:
+		# casefold: Batch names are case-insensitive in the database.
+		rows_by_batch.setdefault((row.batch_no or "").strip().casefold(), []).append(row)
+
+	for batch, same_batch in rows_by_batch.items():
+		if len(same_batch) < 2:
+			continue
+		qualifier = (
+			_("with batch {0}").format(same_batch[0].batch_no.strip()) if batch else _("without a batch")
+		)
+		frappe.throw(
+			_("Rows {0}: duplicate Purchase Order line {1} {2} is not allowed.").format(
+				", ".join(str(row.idx) for row in same_batch),
+				purchase_order_item,
+				qualifier,
+			)
+		)
 
 
 _PO_STATUSES_WITH_NO_SHIPPED_QTY = ("Closed", "On Hold")
