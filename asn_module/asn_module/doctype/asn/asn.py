@@ -490,18 +490,17 @@ def _validate_one_row_per_batch(purchase_order_item: str, rows: list) -> None:
 	for batch, same_batch in rows_by_batch.items():
 		if len(same_batch) < 2:
 			continue
-		qualifier = (
-			_("with batch {0}").format(escape_html(same_batch[0].batch_no.strip()))
-			if batch
-			else _("without a batch")
-		)
-		frappe.throw(
-			_("Rows {0}: duplicate Purchase Order line {1} {2} is not allowed.").format(
-				", ".join(str(row.idx) for row in same_batch),
-				escape_html(purchase_order_item),
-				qualifier,
+		row_numbers = ", ".join(str(row.idx) for row in same_batch)
+		order_line = escape_html(purchase_order_item)
+		if batch:
+			message = _("Rows {0}: duplicate Purchase Order line {1} with batch {2} is not allowed.").format(
+				row_numbers, order_line, escape_html(same_batch[0].batch_no.strip())
 			)
-		)
+		else:
+			message = _("Rows {0}: duplicate Purchase Order line {1} without a batch is not allowed.").format(
+				row_numbers, order_line
+			)
+		frappe.throw(message)
 
 
 _PO_STATUSES_WITH_NO_SHIPPED_QTY = ("Closed", "On Hold")
