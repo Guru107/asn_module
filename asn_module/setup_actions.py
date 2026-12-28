@@ -13,16 +13,19 @@ ACTIONS = {
 	},
 	"create_receipt_from_gate_pass": {
 		"handler": "asn_module.handlers.purchase_receipt.create_receipt_from_gate_pass_scan",
+		"find_existing": "asn_module.handlers.purchase_receipt.find_receipt_from_gate_pass",
 		"source_doctype": "Gate Pass",
 		"roles": ["Stock User", "Stock Manager"],
 	},
 	"create_purchase_invoice": {
 		"handler": "asn_module.handlers.purchase_invoice.create_from_purchase_receipt",
+		"find_existing": "asn_module.handlers.purchase_invoice.find_invoice_from_purchase_receipt",
 		"source_doctype": "Purchase Receipt",
 		"roles": ["Accounts User", "Accounts Manager"],
 	},
 	"create_purchase_receipt_from_subcontracting_receipt": {
 		"handler": "asn_module.handlers.subcontracting.create_receipt_from_subcontracting_receipt",
+		"find_existing": "asn_module.handlers.subcontracting.find_receipt_from_subcontracting_receipt",
 		"source_doctype": "Subcontracting Receipt",
 		"roles": ["Stock User", "Stock Manager"],
 	},
@@ -36,6 +39,7 @@ def get_action(action_key: str) -> dict | None:
 		return None
 	return {
 		"handler": row["handler"],
+		"find_existing": row.get("find_existing"),
 		"source_doctype": row["source_doctype"],
 		"allowed_roles": list(row["roles"]),
 	}

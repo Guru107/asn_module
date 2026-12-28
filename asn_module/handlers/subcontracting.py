@@ -7,7 +7,12 @@ from asn_module.handlers.purchase_receipt import (
 	_pair_unmapped_rows,
 	_record_linked_received_qty,
 )
-from asn_module.handlers.utils import fill_custom_fiscal_year, refuse_repeat_asn_booking, store_scan_code
+from asn_module.handlers.utils import (
+	fill_custom_fiscal_year,
+	open_existing,
+	refuse_repeat_asn_booking,
+	store_scan_code,
+)
 from asn_module.qr_engine.scan_codes import void_scan_codes
 from asn_module.stock_cap.api import breaches_for_subcontracting_receipt
 from asn_module.stock_cap.messages import throw_stock_cap_exceeded
@@ -30,18 +35,9 @@ def create_receipt_from_subcontracting_receipt(source_doctype: str, source_name:
 	if getattr(scr, "is_return", 0):
 		frappe.throw(_("A subcontracting return does not create a Purchase Receipt."))
 
-	existing = frappe.db.get_value(
-		"Purchase Receipt",
-		{"subcontracting_receipt": scr.name, "docstatus": 0},
-		"name",
-	)
+	existing = find_receipt_from_subcontracting_receipt(scr.name)
 	if existing:
-		return {
-			"doctype": "Purchase Receipt",
-			"name": existing,
-			"url": f"/app/purchase-receipt/{existing}",
-			"message": _("Existing draft Purchase Receipt {0} opened").format(existing),
-		}
+		return existing
 
 	from erpnext.subcontracting.doctype.subcontracting_receipt.subcontracting_receipt import (
 		make_purchase_receipt,
@@ -60,6 +56,17 @@ def create_receipt_from_subcontracting_receipt(source_doctype: str, source_name:
 			pr.name, scr.name
 		),
 	}
+
+
+def find_receipt_from_subcontracting_receipt(subcontracting_receipt: str) -> dict | None:
+	"""The uncancelled Purchase Receipt made from this Subcontracting Receipt, a submitted one first."""
+	name = frappe.db.get_value(
+		"Purchase Receipt",
+		{"subcontracting_receipt": subcontracting_receipt, "docstatus": ["!=", 2], "is_return": 0},
+		"name",
+		order_by="docstatus desc",
+	)
+	return open_existing("Purchase Receipt", name) if name else None
 
 
 def stamp_asn_from_subcontracting_receipt(doc, method=None) -> None:

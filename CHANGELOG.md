@@ -19,11 +19,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - On the desk ASN form, picking a Purchase Order or Subcontracting Order no longer adds a line for every open order line. Pick the order, then pick the item from a list of that order's items with Remaining Qty left. The line takes its UOM, rate and quantity from the order line, and a new line starts with the order of the line above.
 - An ASN with two lines on one Purchase Order line is refused unless their batch numbers differ. An existing draft with such lines must be fixed before it can be saved or submitted.
 - An ASN line with a batch is refused on every save when its item is not tracked by batch, or when it is on a Subcontracting Order.
+- Scanning a code opens the document that already exists for it. A Received or Closed ASN opens its submitted receipt, and a code whose document was cancelled opens the one that replaced it. These scans were refused before. A partly invoiced receipt still gets an invoice for the rest.
 
 ### Fixed
 
 - On the supplier portal, errors on the single-ASN form and the bulk upload no longer show their row number twice ("Manual row 2: Manual row 2: …").
 - A Material ASN whose line names a batch that does not exist yet can now be received. Making the Purchase Receipt creates the Batch. A batch that belongs to another item is refused, and the message names the row, the batch and both items.
+- Bulk upload refuses an LR number, transporter name, vehicle number or driver contact that is too long before it creates anything. On the portal it stopped the upload partway before.
+- Scanning a Subcontracting Receipt whose Purchase Receipt was already submitted by hand no longer makes a second one.
 
 ## [1.3.0] - 2026-12-26
 

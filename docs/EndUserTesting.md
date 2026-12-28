@@ -273,7 +273,7 @@ How scanning behaves:
 | 5-9 | Submit the Purchase Receipt (full qty) | ASN-M1 **Received**. Each ASN Item has Received Qty = Shipped Qty, Discrepancy Qty 0 | |
 | 5-10 | Check `accounts.user@test`'s bell notifications | "Purchase Receipt <name> ready for billing" | |
 | 5-11 | Print the receipt with format **Purchase Receipt Scan Code** | Prints the barcode of the receipt's Scan Code only | |
-| 5-12 | Scan ASN-M1 once more | "Cannot create Purchase Receipt from ASN ASN-M1 with status Received" | |
+| 5-12 | Scan ASN-M1 once more | "Existing Purchase Receipt <PR> opened": the submitted receipt | |
 | 5-13 | As `stores.user@test`, scan the Purchase Receipt's code | Dialog "Not permitted": "You do not have enough permissions to access this resource. Please contact your manager to get access." Scan Log Failure row: "You do not have permission to perform this action. Required roles: Accounts User, Accounts Manager" | |
 | 5-14 | As `accounts.user@test`, scan the Purchase Receipt's code | "Purchase Invoice <PI> created from Purchase Receipt <PR>". Draft invoice with ASN = ASN-M1 and Supplier Invoice No/Date from the ASN | |
 | 5-15 | Scan the receipt code again | "Existing Purchase Invoice <PI> opened" | |
@@ -281,7 +281,7 @@ How scanning behaves:
 | 5-16 | Submit the Purchase Invoice. Scan the receipt code again | Submitted. The scan says "Existing Purchase Invoice <PI> opened" | |
 | 5-17 | Open the receipt | No **Create > Purchase Invoice**: it is fully billed | |
 | 5-17a | As `accounts.user@test`, cancel the 5-16 invoice and click **Amend** on it (PI-1-1). Frappe allows one amendment per document, so make the second draft from the receipt: **Create > Purchase Invoice**, save (PI-2). Both have ASN = ASN-M1. Submit PI-1-1, then PI-2. Afterwards delete PI-2's draft as Administrator | PI-2 refused: "ASN ASN-M1 is already fully invoiced on Purchase Invoice PI-1-1. Cancel PI-1-1 to invoice it again." | |
-| 5-17b | Scan the receipt code once more | "This scan code has already been used and cannot be scanned again." (the invoice it made was cancelled; known limit) | |
+| 5-17b | Scan the receipt code once more | "Existing Purchase Invoice PI-1-1 opened": the invoice the code made was cancelled, so it opens the one that replaced it | |
 | 5-17c | Make a **Purchase Return** for 5 ITEM-A against the 5-9 receipt and submit | ASN-M1 stays **Received**, Received Qty unchanged | |
 
 ### 5.3 Short receipt closes the ASN
@@ -290,7 +290,7 @@ How scanning behaves:
 |---|-------|----------|--------|
 | 5-18 | Scan ASN-M3 (PO-3 ITEM-A 30). On the draft receipt change qty to **25**. Submit | ASN-M3 **Closed**. Received Qty 25, Discrepancy Qty 5 | |
 | 5-18a | Supplier A starts a new ASN on PO-3 (do not save) | ITEM-A shows "Remaining: 5": a Closed ASN frees what it did not deliver | |
-| 5-19 | Scan ASN-M3 again | "Cannot create Purchase Receipt from ASN ASN-M3 with status Closed" | |
+| 5-19 | Scan ASN-M3 again | "Existing Purchase Receipt <PR> opened": the submitted receipt | |
 | 5-20 | Cancel that Purchase Receipt | ASN-M3 back to **Submitted**, Received Qty 0, Discrepancy Qty 30 | |
 | 5-21 | As `accounts.user@test`, scan the cancelled receipt's code | "This scan code is not valid for scanning." (title "Scan not allowed") | |
 | 5-22 | Scan ASN-M3 and submit the new draft receipt with full 30 | "Purchase Receipt <PR> created from ASN ASN-M3". After submit, ASN-M3 **Received** | |
@@ -371,7 +371,7 @@ As System Manager turn **ASN Settings > Gate Pass Mode** on.
 
 Turn Gate Pass Mode off afterwards.
 
-Known limit: once the invoice or receipt a code created is cancelled, scanning that code again gives "This scan code has already been used and cannot be scanned again." Make the next document by hand.
+Known limit: once the invoice or receipt a code created is cancelled, scanning that code again gives "This scan code has already been used and cannot be scanned again." Make the next document by hand; the code then opens that one.
 
 ---
 
@@ -394,7 +394,7 @@ Gate Pass Mode **off** unless stated. Scanning starts at the Job ASN. Print the 
 | 8-6 | Scan **ASN-J1** (from 3-24) | "Subcontracting Receipt <SCR> created from ASN ASN-J1". Draft with FG-JOB qty 10 (the Shipped Qty), process loss 0, ASN = ASN-J1 | |
 | 8-7 | Scan ASN-J1 again | "Existing draft Subcontracting Receipt <SCR> opened" | |
 | 8-8 | Submit the Subcontracting Receipt | ASN-J1 **Received**. The receipt's **Scan Code** field is filled | |
-| 8-8a | Scan ASN-J1 again | "Cannot create Subcontracting Receipt from ASN ASN-J1 with status Received" | |
+| 8-8a | Scan ASN-J1 again | "Existing Subcontracting Receipt <SCR> opened" | |
 | 8-9 | Scan the Subcontracting Receipt code | "Purchase Receipt <PR> created from Subcontracting Receipt <SCR>". Draft for the subcontracting PO: line is the service item **SVC-JOB** (not FG-JOB), qty from the FG qty, Subcontracting Receipt = <SCR>, ASN = ASN-J1. (If Buying Settings > Auto Create Purchase Receipt is ticked, the receipt submit already made the draft, and the scan says "Existing draft Purchase Receipt <PR> opened") | |
 | 8-10 | Submit it, then scan its code as `accounts.user@test` | Draft **Purchase Invoice** from the Purchase Receipt, with ASN = ASN-J1 and Supplier Invoice No = the ASN's. ASN-J1's **Connections** list both documents, and it stays **Received** | |
 | 8-11 | On the submitted Subcontracting Receipt open **Create** | Only Purchase Receipt (and Subcontract Return) are offered, no Purchase Invoice. Its Scan Code opens a Purchase Receipt, never an invoice | |

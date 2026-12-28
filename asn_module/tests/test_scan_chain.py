@@ -559,7 +559,28 @@ class TestSubcontractingReceiptScanChain(IntegrationTestCase):
 			first = create_receipt_from_subcontracting_receipt("Subcontracting Receipt", scr.name, {})
 			second = create_receipt_from_subcontracting_receipt("Subcontracting Receipt", scr.name, {})
 
+			_submit_by_flag("Purchase Receipt", first["name"])
+			third = create_receipt_from_subcontracting_receipt("Subcontracting Receipt", scr.name, {})
+
 		self.assertEqual(second["name"], first["name"])
+		self.assertEqual(third["name"], first["name"], "a submitted receipt is opened, not made twice")
+
+	def test_a_used_code_opens_the_receipt_that_replaced_a_cancelled_one(self):
+		with integration_user_context(), patch_subcontracting_incoming_rate(5):
+			scr = self._draft_subcontracting_receipt()
+			_submit_by_flag("Subcontracting Receipt", scr.name)
+			on_subcontracting_receipt_submit(scr)
+			code = frappe.db.get_value("Subcontracting Receipt", scr.name, "scan_code")
+			first = dispatch(code=code, device_info="replaced-receipt")["name"]
+			frappe.db.set_value("Purchase Receipt", first, "docstatus", 2, update_modified=False)
+			with self.assertRaisesRegex(frappe.ValidationError, "already been used"):
+				dispatch(code=code, device_info="replaced-receipt-none")
+
+			by_hand = create_receipt_from_subcontracting_receipt("Subcontracting Receipt", scr.name, {})
+			again = dispatch(code=code, device_info="replaced-receipt-again")
+
+		self.assertNotEqual(by_hand["name"], first)
+		self.assertEqual(again["name"], by_hand["name"])
 
 
 class TestUnlinkedReceiptGetsInvoiceCode(IntegrationTestCase):

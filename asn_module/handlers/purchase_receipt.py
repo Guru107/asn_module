@@ -11,7 +11,9 @@ from frappe.utils import cint, escape_html, flt
 
 from asn_module.handlers.gate_pass_create import _set_field, gate_pass_receive_qty
 from asn_module.handlers.utils import (
+	BOOKED_ASN_STATUSES,
 	fill_custom_fiscal_year,
+	open_existing,
 	refuse_repeat_asn_booking,
 	store_scan_code,
 )
@@ -38,11 +40,28 @@ def _load_submitted_asn_for_scan(source_name: str):
 	receipt_label = _("Subcontracting Receipt") if _is_job_asn(asn) else _("Purchase Receipt")
 	if asn.docstatus != 1:
 		frappe.throw(_("{0} can only be created from a submitted ASN").format(receipt_label))
-	if asn.status in ("Received", "Closed", "Cancelled"):
-		frappe.throw(
-			_("Cannot create {0} from ASN {1} with status {2}").format(receipt_label, source_name, asn.status)
-		)
 	return asn
+
+
+def _open_booked_receipt(asn) -> dict | None:
+	"""Open the submitted receipt of a Received or Closed ASN, which takes no other. None for an open ASN."""
+	if asn.status not in BOOKED_ASN_STATUSES:
+		return None
+	if _is_job_asn(asn):
+		bookings = {"Subcontracting Receipt": {}}
+	else:
+		bookings = {"Purchase Receipt": {}, "Purchase Invoice": {"update_stock": 1}}
+	for doctype, filters in bookings.items():
+		name = frappe.db.get_value(
+			doctype, {"asn": asn.name, "docstatus": 1, "is_return": 0, **filters}, "name", for_update=True
+		)
+		if name:
+			return open_existing(doctype, name)
+	frappe.throw(
+		_("Cannot create {0} from ASN {1} with status {2}").format(
+			_(next(iter(bookings))), asn.name, _(asn.status)
+		)
+	)
 
 
 def create_gate_pass_from_asn(source_doctype: str, source_name: str, payload: dict) -> dict:
@@ -54,6 +73,9 @@ def create_gate_pass_from_asn(source_doctype: str, source_name: str, payload: di
 	del source_doctype, payload
 
 	asn = _load_submitted_asn_for_scan(source_name)
+	booked = _open_booked_receipt(asn)
+	if booked:
+		return booked
 	if not _gate_pass_mode_on():
 		return _create_receipt_from_asn(asn, source_name)
 	return _open_gate_pass_from_asn(asn, source_name)
@@ -651,6 +673,21 @@ def on_gate_pass_cancel(doc, method=None):
 	void_scan_codes(GATE_PASS_RECEIPT_ACTION, "Gate Pass", doc.name)
 
 
+def find_receipt_from_gate_pass(gate_pass_name: str) -> dict | None:
+	"""The uncancelled receipt of this Gate Pass's ASN, a submitted one first."""
+	gate_pass = frappe.get_doc("Gate Pass", gate_pass_name)
+	if not gate_pass.asn:
+		return None
+	doctype = "Subcontracting Receipt" if _is_job_gate_pass(gate_pass) else "Purchase Receipt"
+	name = frappe.db.get_value(
+		doctype,
+		{"asn": gate_pass.asn, "docstatus": ["!=", 2], "is_return": 0},
+		"name",
+		order_by="docstatus desc",
+	)
+	return open_existing(doctype, name) if name else None
+
+
 def _is_job_gate_pass(gate_pass) -> bool:
 	if (getattr(gate_pass, "gate_pass_type", None) or "") == "Job":
 		return True
@@ -658,14 +695,14 @@ def _is_job_gate_pass(gate_pass) -> bool:
 
 
 def _create_purchase_receipt_from_gate_pass(gate_pass) -> dict:
-	existing = _existing_purchase_receipt(gate_pass.asn, gate_pass.name)
+	# A Received or Closed ASN takes no further receipt, whichever path filled it.
+	asn = _load_submitted_asn_for_scan(gate_pass.asn)
+	existing = _open_booked_receipt(asn) or _existing_purchase_receipt(gate_pass.asn, gate_pass.name)
 	if existing:
 		return existing
 
 	from asn_module.handlers.gate_pass_create import map_purchase_receipt_draft_from_gate_pass
 
-	# A Received or Closed ASN takes no further receipt, whichever path filled it.
-	asn = _load_submitted_asn_for_scan(gate_pass.asn)
 	pr = map_purchase_receipt_draft_from_gate_pass(gate_pass)
 	_apply_asn_fields(pr, asn, gate_pass=gate_pass)
 	fill_custom_fiscal_year(pr)
@@ -682,6 +719,9 @@ def _create_purchase_receipt_from_gate_pass(gate_pass) -> dict:
 def _create_subcontracting_receipt_from_gate_pass(gate_pass) -> dict:
 	# A Received or Closed ASN takes no further receipt, whichever path filled it.
 	asn = _load_submitted_asn_for_scan(gate_pass.asn)
+	booked = _open_booked_receipt(asn)
+	if booked:
+		return booked
 	# The receipt holds the Shipped Qty, which a submitted Gate Pass matches. Its qty is left alone,
 	# so a shortage stores saved on a reopened draft is kept.
 	result = _open_or_create_subcontracting_receipt(asn)
@@ -692,25 +732,23 @@ def _create_subcontracting_receipt_from_gate_pass(gate_pass) -> dict:
 
 
 def _existing_purchase_receipt(asn_name: str, gate_pass_name: str) -> dict | None:
-	"""Open a draft already created for this ASN or Gate Pass.
+	"""Open the receipt already created for this ASN or Gate Pass.
 
-	A submitted receipt that already names the Gate Pass is refused, so Create
+	A submitted receipt that already names the Gate Pass is opened too, so a scan
 	cannot add a second draft that would receive the same stock again.
 	"""
 	draft_name = frappe.db.get_value("Purchase Receipt", {"asn": asn_name, "docstatus": 0}, "name")
 	if not draft_name and frappe.get_meta("Purchase Receipt").has_field("custom_gate_pass_reference"):
 		linked = frappe.db.get_value(
 			"Purchase Receipt",
-			{"custom_gate_pass_reference": gate_pass_name, "docstatus": ["!=", 2]},
+			{"custom_gate_pass_reference": gate_pass_name, "docstatus": ["!=", 2], "is_return": 0},
 			["name", "docstatus"],
 			as_dict=True,
 		)
 		if linked and cint(linked.docstatus) == 0:
 			draft_name = linked.name
 		elif linked:
-			frappe.throw(
-				_("Purchase Receipt {0} already exists for Gate Pass {1}").format(linked.name, gate_pass_name)
-			)
+			return open_existing("Purchase Receipt", linked.name)
 	if not draft_name:
 		return None
 	return {

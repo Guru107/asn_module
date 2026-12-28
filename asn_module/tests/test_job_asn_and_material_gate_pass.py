@@ -33,6 +33,7 @@ from asn_module.handlers.purchase_receipt import (
 	asn_dispatch_action_key,
 	create_gate_pass_from_asn,
 	create_receipt_from_gate_pass,
+	find_receipt_from_gate_pass,
 	stamp_receipt_built_by_gate_pass,
 )
 from asn_module.handlers.subcontracting import (
@@ -54,7 +55,6 @@ from asn_module.tests.compat import IntegrationTestCase
 from asn_module.tests.integration.fixtures import (
 	ensure_integration_user,
 	integration_user_context,
-	run_failure_logs_inline_for_tests,
 	with_gate_pass_mode,
 )
 from asn_module.utils.test_setup import before_tests
@@ -625,8 +625,6 @@ class TestJobAsnReceiptTracking(IntegrationTestCase):
 		super().setUpClass()
 		before_tests()
 		ensure_integration_user()
-		# The rescan test fails a dispatch; its Failure Scan Log must not reach a real worker.
-		run_failure_logs_inline_for_tests(cls)
 
 	def _scanned_receipt(self, shipped_qty: float):
 		"""A submitted Job ASN shipping ``shipped_qty`` and the draft receipt its scan opens."""
@@ -666,7 +664,7 @@ class TestJobAsnReceiptTracking(IntegrationTestCase):
 
 		self.assertFalse(frappe.db.exists("Subcontracting Receipt", receipt.name))
 
-	def test_a_full_receipt_marks_the_job_asn_received_and_a_rescan_creates_nothing(self):
+	def test_a_full_receipt_marks_the_job_asn_received_and_a_rescan_opens_it(self):
 		asn, code, finished_good, receipt = self._scanned_receipt(shipped_qty=10)
 		asn_item = asn.items[0].name
 		self.assertEqual(
@@ -682,8 +680,8 @@ class TestJobAsnReceiptTracking(IntegrationTestCase):
 		self.assertEqual(frappe.db.get_value("ASN", asn.name, "status"), "Received")
 		self.assertEqual(self._in_transit(finished_good), in_transit_before - 10)
 		with with_gate_pass_mode(False), integration_user_context():
-			with self.assertRaisesRegex(frappe.ValidationError, "Cannot create Subcontracting Receipt"):
-				dispatch(code=code, device_info="job-asn-rescan")
+			rescan = dispatch(code=code, device_info="job-asn-rescan")
+		self.assertEqual((rescan["doctype"], rescan["name"]), ("Subcontracting Receipt", receipt.name))
 		self.assertEqual(frappe.db.count("Subcontracting Receipt", {"asn": asn.name}), 1)
 
 	def test_cancelling_the_receipt_takes_the_qty_back_and_reopens_the_job_asn(self):
@@ -1500,9 +1498,7 @@ class TestMaterialGatePassScan(IntegrationTestCase):
 				]
 				self.assertEqual(received, expected)
 
-	def test_a_second_create_after_a_short_receipt_closed_the_asn_is_refused(self):
-		# Without custom_gate_pass_reference (CI) the ASN status stops a second receipt; with it (a site
-		# that has the field) the linked-receipt check refuses first. Either way no second receipt.
+	def test_a_scan_after_a_short_receipt_closed_the_asn_opens_that_receipt(self):
 		with with_gate_pass_mode(True):
 			with integration_user_context():
 				asn, gate_pass_name = self._submitted_gate_pass_for_two_lines_on_one_order_line()
@@ -1515,14 +1511,15 @@ class TestMaterialGatePassScan(IntegrationTestCase):
 				receipt.submit()
 			self.assertEqual(frappe.db.get_value("ASN", asn.name, "status"), "Closed")
 
-			with (
-				integration_user_context(),
-				self.assertRaisesRegex(
-					frappe.ValidationError, "Cannot create Purchase Receipt|already exists for Gate Pass"
-				),
-			):
-				create_receipt_from_gate_pass(gate_pass_name)
+			with integration_user_context():
+				from_gate_pass = create_receipt_from_gate_pass(gate_pass_name)
+				found = find_receipt_from_gate_pass(gate_pass_name)
+				from_asn = create_gate_pass_from_asn("ASN", asn.name, {})
 
+		self.assertEqual(from_gate_pass["name"], receipt.name)
+		self.assertEqual(found["name"], receipt.name)
+		self.assertEqual(from_asn["name"], receipt.name)
+		self.assertEqual(from_asn["message"], f"Existing Purchase Receipt {receipt.name} opened")
 		self.assertEqual(frappe.db.count("Purchase Receipt", {"asn": asn.name, "docstatus": ["!=", 2]}), 1)
 
 	def test_desk_create_keeps_each_asn_lines_own_qty_on_insert(self):
@@ -1853,7 +1850,7 @@ class TestMaterialGatePassScan(IntegrationTestCase):
 		self.assertEqual(receipt.custom_challan_number, "CH-9")
 		self.assertEqual(str(receipt.custom_challan_date), "2026-12-14")
 
-	def test_create_after_the_subcontracting_receipt_is_submitted_is_refused(self):
+	def test_a_scan_after_the_subcontracting_receipt_is_submitted_opens_it(self):
 		with with_gate_pass_mode(True):
 			with integration_user_context(), patch_subcontracting_incoming_rate(5):
 				_order, asn = self._submitted_job_asn(shipped_qty=1)
@@ -1864,12 +1861,10 @@ class TestMaterialGatePassScan(IntegrationTestCase):
 			submit_subcontracting_receipt_hooks(frappe.get_doc("Subcontracting Receipt", created["name"]))
 			self.assertEqual(frappe.db.get_value("ASN", asn.name, "status"), "Received")
 
-			with (
-				integration_user_context(),
-				self.assertRaisesRegex(frappe.ValidationError, "Cannot create Subcontracting Receipt"),
-			):
-				create_receipt_from_gate_pass(gate_pass_name)
+			with integration_user_context():
+				again = create_receipt_from_gate_pass(gate_pass_name)
 
+		self.assertEqual(again["name"], created["name"])
 		self.assertEqual(frappe.db.count("Subcontracting Receipt", {"asn": asn.name}), 1)
 
 	def test_a_gate_pass_draft_runs_gate_pass_validation(self):

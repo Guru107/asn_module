@@ -10,7 +10,10 @@ from asn_module.asn_module.doctype.asn.test_asn import (
 	create_purchase_order_with_fiscal_dates,
 	make_test_asn,
 )
-from asn_module.handlers.purchase_invoice import create_from_purchase_receipt
+from asn_module.handlers.purchase_invoice import (
+	create_from_purchase_receipt,
+	find_invoice_from_purchase_receipt,
+)
 from asn_module.tests.compat import IntegrationTestCase
 from asn_module.utils.test_setup import apply_receipt_site_requirements
 
@@ -312,6 +315,20 @@ class TestCreatePurchaseInvoice(IntegrationTestCase):
 			payload={"action": "create_purchase_invoice"},
 		)
 		return frappe.get_doc("Purchase Invoice", result["name"])
+
+	def test_a_fully_billed_receipt_opens_its_submitted_invoice(self):
+		pr = self._make_submitted_purchase_receipt()
+		invoice = make_pi_from_pr(pr.name)
+		invoice.insert(ignore_permissions=True)
+		invoice.submit()
+
+		result = create_from_purchase_receipt("Purchase Receipt", pr.name, {})
+
+		self.assertEqual(result["name"], invoice.name)
+		self.assertEqual(result["message"], f"Existing Purchase Invoice {invoice.name} opened")
+		self.assertEqual(find_invoice_from_purchase_receipt(pr.name)["name"], invoice.name)
+		invoice.cancel()
+		self.assertIsNone(find_invoice_from_purchase_receipt(pr.name))
 
 	def test_rejects_fully_billed_purchase_receipt(self):
 		pr = self._make_submitted_purchase_receipt(per_billed=100)

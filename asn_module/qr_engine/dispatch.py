@@ -284,6 +284,7 @@ def dispatch(code: str | None = None, device_info: str = "Desktop") -> dict:
 				source_name,
 				scan_doc.name,
 			)
+			existing_result = None
 			if logged is not None and not _is_cancelled(logged):
 				logged.check_permission("read")
 				existing_result = {
@@ -292,6 +293,10 @@ def dispatch(code: str | None = None, device_info: str = "Desktop") -> dict:
 					"url": logged.get_url(),
 					"message": _("Existing {0} {1} opened").format(logged.doctype, logged.name),
 				}
+			elif action.get("find_existing"):
+				# The document this code opened is gone or cancelled; an amendment or one made by hand counts.
+				existing_result = frappe.get_attr(action["find_existing"])(source_name)
+			if existing_result:
 				_record_reopened_scan(
 					scan_doc,
 					action_key,
