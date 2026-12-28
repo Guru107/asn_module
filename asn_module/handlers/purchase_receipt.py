@@ -4,6 +4,7 @@ from types import SimpleNamespace
 import frappe
 from erpnext.buying.doctype.purchase_order.purchase_order import make_purchase_receipt
 from frappe import _
+from frappe.model.document import Document
 from frappe.query_builder import Case
 from frappe.query_builder.functions import IfNull, Sum
 from frappe.utils import cint, escape_html, flt
@@ -889,7 +890,7 @@ def batch_key(batch_no: str | None) -> str:
 	return (batch_no or "").strip().casefold()
 
 
-def _ensure_batches(asn, asn_items: list) -> dict[str, str]:
+def _ensure_batches(asn: Document, asn_items: list[Document]) -> dict[str, str]:
 	"""Create the Batches these ASN Lines declare that do not exist yet; return names by batch key."""
 	batch_lines = [row for row in asn_items if batch_key(row.batch_no)]
 	if not batch_lines:
@@ -918,7 +919,8 @@ def _ensure_batches(asn, asn_items: list) -> dict[str, str]:
 					escape_html(batches[key].name),
 					escape_html(batches[key].item),
 					escape_html(row.item_code),
-				)
+				),
+				title=_("Batch Belongs to Another Item"),
 			)
 
 	for batch in missing:
