@@ -25,6 +25,7 @@ from asn_module.handlers.purchase_receipt import (
 	ASN_GATE_PASS_SCAN_ACTION,
 	_apply_gate_pass_refs_to_subcontracting_receipt,
 	_apply_shipped_qty_to_subcontracting_receipt,
+	_ensure_batches,
 	_get_single_purchase_order,
 	_reopen_uncancelled_gate_pass,
 	_set_if_present,
@@ -1035,6 +1036,13 @@ def _second_scan_with_a_stale_snapshot():
 		yield get_doc
 
 
+def _ensure_batch_item(item_code: str = "_Test ASN Batch Item") -> str:
+	# Its own item: a batch flag on the shared _Test ASN Item leaks into other tests (#190).
+	item_code = _ensure_item(item_code)
+	frappe.db.set_value("Item", item_code, "has_batch_no", 1, update_modified=False)
+	return item_code
+
+
 class TestMaterialGatePassScan(IntegrationTestCase):
 	@classmethod
 	def setUpClass(cls):
@@ -1324,9 +1332,8 @@ class TestMaterialGatePassScan(IntegrationTestCase):
 		self, submit: bool = True
 	) -> tuple[Document, str]:
 		"""ASN with two lines (4 and 6) on one Purchase Order Item, through a submitted Gate Pass."""
-		# Two ASN lines may share an order line only by batch. Own item, as below (#190).
-		item_code = _ensure_item("_Test ASN Batch Item")
-		frappe.db.set_value("Item", item_code, "has_batch_no", 1, update_modified=False)
+		# Two ASN lines may share an order line only by batch.
+		item_code = _ensure_batch_item()
 		purchase_order = create_purchase_order(qty=10, item_code=item_code)
 		batch_ids = [f"BATCH-{frappe.generate_hash(length=6)}" for _i in range(2)]
 		for batch_id in batch_ids:
@@ -1537,6 +1544,103 @@ class TestMaterialGatePassScan(IntegrationTestCase):
 
 		self.assertEqual(receipt.asn, asn.name)
 		self._assert_each_asn_line_gets_its_own_qty(asn, receipt)
+
+	def _scan_batch_asn(self, batch_id: str, *, gate_pass_mode: bool) -> tuple[Document, str]:
+		"""Scan a one-line ASN that declares ``batch_id``; with the mode on, submit its Gate Pass."""
+		item_code = _ensure_batch_item()
+		asn = make_test_asn(purchase_order=create_purchase_order(qty=4, item_code=item_code), qty=2)
+		asn.items[0].batch_no = batch_id
+		asn.insert(ignore_permissions=True)
+		asn.submit()
+		# With the mode off this scan creates the receipt itself.
+		name = create_gate_pass_from_asn("ASN", asn.name, {})["name"]
+		if gate_pass_mode:
+			frappe.db.set_value("Gate Pass", name, "docstatus", 1, update_modified=False)
+		return asn, name
+
+	def _receive_batch(self, batch_id: str, *, gate_pass_mode: bool) -> tuple[Document, Document]:
+		"""Receive a one-line ASN that declares ``batch_id``, on either receipt path."""
+		with with_gate_pass_mode(gate_pass_mode), integration_user_context():
+			asn, name = self._scan_batch_asn(batch_id, gate_pass_mode=gate_pass_mode)
+			if gate_pass_mode:
+				name = create_receipt_from_gate_pass(name)["name"]
+		return asn, frappe.get_doc("Purchase Receipt", name)
+
+	def test_receipt_creates_the_batch_an_asn_line_declares(self):
+		for gate_pass_mode in (False, True):
+			with self.subTest(gate_pass_mode=gate_pass_mode):
+				batch_id = f"NEW-{frappe.generate_hash(length=8)}"
+				asn, receipt = self._receive_batch(batch_id, gate_pass_mode=gate_pass_mode)
+
+				self.assertEqual(receipt.docstatus, 0)
+				self.assertEqual(receipt.items[0].batch_no, batch_id)
+				batch = frappe.get_doc("Batch", batch_id)
+				self.assertEqual(batch.item, asn.items[0].item_code)
+				self.assertEqual(batch.supplier, asn.supplier)
+
+	def test_desk_create_from_a_gate_pass_creates_the_missing_batch(self):
+		with with_gate_pass_mode(True), integration_user_context():
+			batch_id = f"DESK-{frappe.generate_hash(length=8)}"
+			asn, gate_pass_name = self._scan_batch_asn(batch_id, gate_pass_mode=True)
+			create_from_gate_pass(gate_pass_name)
+			receipt = frappe.response.pop("message")
+			# The stamp hook reads this link; set it where the site lacks the custom field.
+			receipt.custom_gate_pass_reference = gate_pass_name
+			fill_custom_fiscal_year(receipt)  # the desk form fills this before save
+			receipt.insert(ignore_permissions=True)
+
+		self.assertEqual(receipt.items[0].batch_no, batch_id)
+		self.assertEqual(frappe.db.get_value("Batch", batch_id, "item"), asn.items[0].item_code)
+
+	def test_receipt_reuses_a_batch_of_the_same_item(self):
+		item_code = _ensure_batch_item()
+		for gate_pass_mode in (False, True):
+			with self.subTest(gate_pass_mode=gate_pass_mode):
+				batch_id = f"Old-{frappe.generate_hash(length=8)}"
+				frappe.get_doc({"doctype": "Batch", "batch_id": batch_id, "item": item_code}).insert(
+					ignore_permissions=True
+				)
+				batches_before = frappe.db.count("Batch")
+				# Batch names are case-insensitive in the database.
+				_asn, receipt = self._receive_batch(batch_id.upper(), gate_pass_mode=gate_pass_mode)
+
+				self.assertEqual(receipt.items[0].batch_no, batch_id)
+				self.assertEqual(frappe.db.count("Batch"), batches_before)
+				self.assertFalse(frappe.db.get_value("Batch", batch_id, "supplier"))
+
+	def test_receipt_refuses_a_batch_of_another_item(self):
+		other_item = _ensure_batch_item("_Test ASN Other Batch Item")
+		batch_id = f"OTHER-{frappe.generate_hash(length=8)}"
+		frappe.get_doc({"doctype": "Batch", "batch_id": batch_id, "item": other_item}).insert(
+			ignore_permissions=True
+		)
+		for gate_pass_mode in (False, True):
+			with self.subTest(gate_pass_mode=gate_pass_mode):
+				receipts_before = frappe.db.count("Purchase Receipt")
+				with self.assertRaises(frappe.ValidationError) as refused:
+					self._receive_batch(batch_id, gate_pass_mode=gate_pass_mode)
+
+				for named in ("Row 1", batch_id, other_item, "_Test ASN Batch Item"):
+					self.assertIn(named, str(refused.exception))
+				self.assertEqual(frappe.db.count("Purchase Receipt"), receipts_before)
+
+	def test_a_new_batch_on_two_asn_lines_is_created_once(self):
+		def line(idx: int, item_code: str, batch_no: str) -> SimpleNamespace:
+			return SimpleNamespace(idx=idx, item_code=item_code, batch_no=batch_no)
+
+		item_code = _ensure_batch_item()
+		other_item = _ensure_batch_item("_Test ASN Other Batch Item")
+		asn = SimpleNamespace(name="ASN-1", supplier=_ensure_other_supplier())
+		batch_id = f"Two-{frappe.generate_hash(length=8)}"
+		lines = [line(1, item_code, batch_id), line(2, other_item, batch_id)]
+
+		with self.assertRaises(frappe.ValidationError):
+			_ensure_batches(asn, lines)
+		self.assertFalse(frappe.db.exists("Batch", batch_id))
+
+		lines[1] = line(2, item_code, batch_id.upper())
+		self.assertEqual(set(_ensure_batches(asn, lines).values()), {batch_id})
+		self.assertEqual(frappe.db.count("Batch", {"name": batch_id}), 1)
 
 	def test_create_on_a_submitted_material_gate_pass_opens_a_purchase_receipt_carrying_the_asn(self):
 		with with_gate_pass_mode(True):
@@ -2027,6 +2131,7 @@ class TestReceiptHelpers(IntegrationTestCase):
 				SimpleNamespace(
 					name="ASNI-1",
 					purchase_order_item="POI-1",
+					item_code="ITEM-1",
 					qty=10,
 					batch_no="BATCH",
 					serial_nos="SER",
@@ -2038,6 +2143,10 @@ class TestReceiptHelpers(IntegrationTestCase):
 		)
 		gate_pass = SimpleNamespace(get=lambda field: [gate_pass_row] if field == "items" else None)
 		with (
+			patch(
+				"asn_module.handlers.purchase_receipt.frappe.get_all",
+				return_value=[frappe._dict(name="BATCH", item="ITEM-1")],
+			),
 			patch("asn_module.handlers.purchase_receipt.frappe.db.exists", return_value=True),
 			patch("asn_module.handlers.purchase_receipt.frappe.db.has_column", return_value=True),
 			patch("asn_module.handlers.purchase_receipt.frappe.db.get_value", return_value="ASN-1"),
