@@ -5,7 +5,7 @@ import frappe
 from frappe.utils import add_days
 
 from asn_module.asn_module.doctype.asn.test_asn import (
-	_ensure_item,
+	_ensure_batch_item,
 	_over_receipt_allowance,
 	_resolve_test_company,
 	create_purchase_order,
@@ -554,10 +554,7 @@ class TestSparseBulkUpload(IntegrationTestCase):
 		self.assertIn("rows 2, 3 repeat item", warnings[0])
 
 	def _batch_po(self, **kwargs):
-		# Its own item: a batch flag on the shared _Test ASN Item leaks into other tests (#190).
-		item_code = _ensure_item("_Test ASN Batch Item")
-		frappe.db.set_value("Item", item_code, "has_batch_no", 1, update_modified=False)
-		return self._po(item_code=item_code, **kwargs)
+		return self._po(item_code=_ensure_batch_item(), **kwargs)
 
 	def test_rows_with_different_batches_become_separate_lines_of_one_draft(self):
 		po = self._batch_po(qty=10)
@@ -627,6 +624,13 @@ class TestSparseBulkUpload(IntegrationTestCase):
 		self.assertIn(f"item {item_code} is on a Subcontracting Order", error["message"])
 		self.assertIn("LOT-1", error["message"])
 		self.assertFalse(frappe.db.exists("ASN", {"supplier_invoice_no": "JOB-B"}))
+
+		# The ASN itself refuses it too, whichever form it came from.
+		asn = create_job_asn_for_supplier(sco.supplier, sco.name, {"supplier_invoice_amount": 0})
+		asn.items[0].batch_no = "LOT-1"
+		with self.assertRaises(frappe.ValidationError) as raised:
+			asn.save(ignore_permissions=True)
+		self.assertIn("which takes no batch. Remove batch LOT-1.", str(raised.exception))
 
 	def test_sr_no_decides_which_repeats_are_separate_lines(self):
 		po = self._po(qty=10, item_count=3)

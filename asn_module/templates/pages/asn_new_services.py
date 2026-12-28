@@ -10,6 +10,7 @@ from frappe import _
 from frappe.utils import escape_html, flt
 
 from asn_module.asn_module.doctype.asn.asn import (
+	items_tracked_by_batch,
 	over_receipt_allowance_qty,
 	remaining_qty_by_purchase_order_item,
 	remaining_qty_by_subcontracting_order_item,
@@ -78,6 +79,7 @@ class ParsedSingleRow:
 	uom: str
 	qty: float
 	rate: float | None = None
+	batch_no: str = ""
 
 
 @dataclass(frozen=True)
@@ -660,17 +662,9 @@ def _validate_orders_are_open(supplier: str, rows: list[ParsedBulkRow]) -> None:
 
 
 def _batch_errors(rows: list[ParsedBulkRow]) -> list[dict]:
-	"""Only a Purchase Order row whose item is tracked by batch may name a batch."""
+	"""The ASN's own batch rule, checked here so every bad row is reported before any draft is queued."""
 	batch_rows = [row for row in rows if row.batch_no]
-	if not batch_rows:
-		return []
-	tracked = set(
-		frappe.get_all(
-			"Item",
-			filters={"name": ["in", sorted({row.item_code for row in batch_rows})], "has_batch_no": 1},
-			pluck="name",
-		)
-	)
+	tracked = items_tracked_by_batch([row.item_code for row in batch_rows])
 	errors = []
 	for row in batch_rows:
 		if row.subcontracting_order:

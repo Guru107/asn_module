@@ -122,6 +122,7 @@ Log in as `supplier.a@test`.
 | 3-11 | New ASN on PO-1. Look at the Invoice Items list | ITEM-A shows "Remaining: 40" (the 3-5 draft holds back 60). ITEM-B is not listed (nothing left) | |
 | 3-11a | Tick ITEM-A, qty **50**, fill the header with a new invoice no. Save | "Row 1: qty 50.0 exceeds remaining PO qty 40.0." | |
 | 3-12 | Tick ITEM-A again, or use **Select all filtered** | A PO line can be added only once; no second row appears | |
+| 3-12b | On a PO with an item tracked by batch, tick the item, enter batch `LOT-A` and a qty, click **+** next to the batch, enter `LOT-B` and a qty. Save, then **Edit** | Two rows for the one order line, each with its batch and qty, before and after the save. The Batch box of an item not tracked by batch cannot be edited | |
 | 3-12a | Leave the page without saving. Open the 3-5 draft (its Rate boxes were left empty) | Each row shows the PO line rate | |
 | 3-13 | Open the 3-5 draft, click **Edit**, change ITEM-A qty to 70, Save | Redirects to the detail page with ITEM-A 70 | |
 | 3-14 | Click **Submit** on the 3-5 draft | Confirm dialog: "Submit this notice? Scan codes are created and the draft can no longer be edited." | |

@@ -233,6 +233,13 @@ def make_test_asn(*, purchase_order=None, supplier=None, supplier_invoice_no=Non
 	)
 
 
+def _ensure_batch_item(item_code: str = "_Test ASN Batch Item") -> str:
+	# Its own item: a batch flag on the shared _Test ASN Item leaks into other tests (#190).
+	item_code = _ensure_item(item_code)
+	frappe.db.set_value("Item", item_code, "has_batch_no", 1, update_modified=False)
+	return item_code
+
+
 def _append_po_line(asn, po_item, *, qty, batch_no=None):
 	asn.append(
 		"items",
@@ -541,8 +548,21 @@ class TestASN(IntegrationTestCase):
 		with self.assertRaises(frappe.ValidationError):
 			over_limit.insert(ignore_permissions=True)
 
+	def test_insert_refuses_a_batch_on_an_item_not_tracked_by_batch(self):
+		asn = make_test_asn()
+		asn.items[0].batch_no = "B1"
+
+		with self.assertRaises(frappe.ValidationError) as raised:
+			asn.insert(ignore_permissions=True)
+		self.assertIn("is not tracked by batch. Remove batch B1.", str(raised.exception))
+
+	def test_the_order_lines_offered_say_whether_the_item_is_tracked_by_batch(self):
+		for item_code, tracked in ((_ensure_batch_item(), True), (_ensure_item(), False)):
+			po = create_purchase_order(item_code=item_code)
+			self.assertIs(get_purchase_order_items(po.name)[0]["has_batch_no"], tracked)
+
 	def test_insert_allows_duplicate_po_item_rows_within_remaining_po_qty(self):
-		po = create_purchase_order(qty=10)
+		po = create_purchase_order(qty=10, item_code=_ensure_batch_item())
 		asn = make_test_asn(purchase_order=po, qty=4)
 		asn.items[0].batch_no = "B1"
 		_append_po_line(asn, po.items[0], qty=5, batch_no="B2")
@@ -1483,7 +1503,7 @@ class TestRemainingQtyAfterReturn(IntegrationTestCase):
 		self.assertIn("remaining PO qty 100", str(raised.exception))
 
 	def test_two_asn_lines_for_one_purchase_order_item_are_summed(self):
-		po = self._submitted_purchase_order(qty=10)
+		po = self._submitted_purchase_order(qty=10, item_code=_ensure_batch_item())
 		over = make_test_asn(purchase_order=po, qty=6)
 		over.items[0].batch_no = "B1"
 		_append_po_line(over, po.items[0], qty=6, batch_no="B2")

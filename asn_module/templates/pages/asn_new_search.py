@@ -13,6 +13,7 @@ from frappe import _
 from frappe.utils import cint, flt
 
 from asn_module.asn_module.doctype.asn.asn import (
+	items_tracked_by_batch,
 	remaining_qty_by_purchase_order_item,
 	remaining_qty_by_subcontracting_order_item,
 )
@@ -177,6 +178,7 @@ def search_purchase_order_items(
 		{row["name"]: flt(row["qty"]) for row in rows},
 		exclude_asn_name=supplier_draft_asn_name(supplier, asn_name),
 	)
+	tracked = items_tracked_by_batch([row["item_code"] for row in rows])
 	unit_price_items = _unit_price_po_item_names(purchase_order)
 	filtered = []
 	for row in rows:
@@ -203,6 +205,7 @@ def search_purchase_order_items(
 				"rate": row["rate"],
 				"remaining_qty": remaining_qty,
 				"purchase_order_item": row_name,
+				"has_batch_no": row["item_code"] in tracked,
 			}
 		)
 

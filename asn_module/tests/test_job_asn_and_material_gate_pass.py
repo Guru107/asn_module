@@ -12,6 +12,7 @@ from frappe.utils import flt, today
 
 from asn_module.asn_module.doctype.asn.asn import ASN, get_subcontracting_order_items
 from asn_module.asn_module.doctype.asn.test_asn import (
+	_ensure_batch_item,
 	_ensure_item,
 	_ensure_other_supplier,
 	_other_uom,
@@ -1034,13 +1035,6 @@ def _second_scan_with_a_stale_snapshot():
 		patch("asn_module.handlers.purchase_receipt.frappe.get_doc", wraps=frappe.get_doc) as get_doc,
 	):
 		yield get_doc
-
-
-def _ensure_batch_item(item_code: str = "_Test ASN Batch Item") -> str:
-	# Its own item: a batch flag on the shared _Test ASN Item leaks into other tests (#190).
-	item_code = _ensure_item(item_code)
-	frappe.db.set_value("Item", item_code, "has_batch_no", 1, update_modified=False)
-	return item_code
 
 
 class TestMaterialGatePassScan(IntegrationTestCase):

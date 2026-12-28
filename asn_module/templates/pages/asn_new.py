@@ -9,6 +9,7 @@ from frappe import _
 from frappe.exceptions import ValidationError as FrappeValidationError
 from frappe.utils import cint, cstr, flt
 
+from asn_module.handlers.purchase_receipt import batch_key
 from asn_module.templates.pages.asn import _get_supplier_for_user
 from asn_module.templates.pages.asn_new_search import supplier_draft_asn_name
 from asn_module.templates.pages.asn_new_services import (
@@ -164,19 +165,6 @@ def _create_single_asn(supplier: str) -> CreateResult:
 				)
 			]
 		)
-	if draft_name and frappe.db.exists("ASN Item", {"parent": draft_name, "batch_no": ["is", "set"]}):
-		# This form has no batch and one row per order line: saving would drop batches and split lines.
-		raise PortalValidationError(
-			[
-				error_entry(
-					field="batch_no",
-					message=_(
-						"ASN {0} has lines with a batch, which this form cannot save. Submit it as it is, "
-						"or delete it and upload a corrected CSV."
-					).format(draft_name),
-				)
-			]
-		)
 	validate_supplier_invoices_not_reused(
 		supplier,
 		[_request_value("supplier_invoice_no")],
@@ -190,7 +178,7 @@ def _create_single_asn(supplier: str) -> CreateResult:
 			exclude_asn_name=draft_name,
 		)
 		running_remaining = dict(remaining_qty_by_name)
-		seen_po_sr: set[tuple[str, str]] = set()
+		seen_order_lines: set[tuple[str, str, str]] = set()
 		for row in rows:
 			if row.purchase_order not in selected_purchase_orders:
 				raise PortalValidationError(
@@ -204,19 +192,23 @@ def _create_single_asn(supplier: str) -> CreateResult:
 						)
 					]
 				)
-			if (row.purchase_order, row.sr_no) in seen_po_sr:
+			order_line = (row.purchase_order, row.sr_no, batch_key(row.batch_no))
+			if order_line in seen_order_lines:
+				message = _("Manual row {0}: duplicate purchase_order + sr_no is not allowed.")
+				if row.batch_no:
+					message = _(
+						"Manual row {0}: duplicate purchase_order + sr_no with batch {1} is not allowed."
+					)
 				raise PortalValidationError(
 					[
 						error_entry(
 							row_number=row.row_number,
 							field="sr_no",
-							message=_(
-								"Manual row {0}: duplicate purchase_order + sr_no is not allowed."
-							).format(row.row_number),
+							message=message.format(row.row_number, row.batch_no),
 						)
 					]
 				)
-			seen_po_sr.add((row.purchase_order, row.sr_no))
+			seen_order_lines.add(order_line)
 
 			po_item = resolve_order_line(
 				order=row.purchase_order,
@@ -240,6 +232,7 @@ def _create_single_asn(supplier: str) -> CreateResult:
 					"purchase_order": row.purchase_order,
 					"purchase_order_item": po_item.name,
 					"item_code": row.item_code,
+					"batch_no": row.batch_no,
 					"uom": po_item.uom,
 					"qty": row.qty,
 					"rate": flt(po_item.rate) if row.rate is None else row.rate,
@@ -366,6 +359,7 @@ def portal_draft_form(supplier: str, asn_name: str | None) -> dict | None:
 			"subcontracting_order",
 			"subcontracting_order_item",
 			"item_code",
+			"batch_no",
 			"uom",
 			"qty",
 			"rate",
@@ -415,6 +409,7 @@ def portal_draft_form(supplier: str, asn_name: str | None) -> dict | None:
 			{
 				"sr_no": sr_by_name.get(row.subcontracting_order_item or row.purchase_order_item, ""),
 				"item_code": row.item_code,
+				"batch_no": row.batch_no or "",
 				"uom": row.uom or "",
 				"qty": row.qty,
 				"rate": row.rate,
@@ -481,6 +476,7 @@ def posted_single_draft_form() -> dict | None:
 	po_values = _request_row_list("single_manual_purchase_order")
 	sr_values = _request_row_list("single_manual_sr_no")
 	item_values = _request_row_list("single_manual_item_code")
+	batch_values = _request_row_list("single_manual_batch_no")
 	uom_values = _request_row_list("single_manual_uom")
 	qty_values = _request_row_list("single_manual_qty")
 	rate_values = _request_row_list("single_manual_rate")
@@ -498,6 +494,7 @@ def posted_single_draft_form() -> dict | None:
 	for idx in range(max_len):
 		sr_no = _safe_get(sr_values, idx).strip()
 		item_code = _safe_get(item_values, idx).strip()
+		batch_no = _safe_get(batch_values, idx).strip()
 		uom = _safe_get(uom_values, idx).strip()
 		qty = _safe_get(qty_values, idx).strip()
 		rate = _safe_get(rate_values, idx).strip()
@@ -507,6 +504,7 @@ def posted_single_draft_form() -> dict | None:
 			{
 				"sr_no": sr_no,
 				"item_code": item_code,
+				"batch_no": batch_no,
 				"uom": uom,
 				"qty": qty,
 				"rate": rate,
@@ -531,6 +529,7 @@ def _parse_single_rows() -> list[ParsedSingleRow]:
 	po_values = _request_row_list("single_manual_purchase_order")
 	sr_values = _request_row_list("single_manual_sr_no")
 	item_values = _request_row_list("single_manual_item_code")
+	batch_values = _request_row_list("single_manual_batch_no")
 	uom_values = _request_row_list("single_manual_uom")
 	qty_values = _request_row_list("single_manual_qty")
 	rate_values = _request_row_list("single_manual_rate")
@@ -550,6 +549,7 @@ def _parse_single_rows() -> list[ParsedSingleRow]:
 		po = _safe_get(po_values, idx).strip()
 		sr_no = _safe_get(sr_values, idx).strip()
 		item_code = _safe_get(item_values, idx).strip()
+		batch_no = _safe_get(batch_values, idx).strip()
 		uom = _safe_get(uom_values, idx).strip()
 		qty_raw = _safe_get(qty_values, idx).strip()
 		rate_raw = _safe_get(rate_values, idx).strip()
@@ -590,6 +590,7 @@ def _parse_single_rows() -> list[ParsedSingleRow]:
 				uom=uom,
 				qty=qty,
 				rate=rate,
+				batch_no=batch_no,
 			)
 		)
 

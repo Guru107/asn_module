@@ -173,6 +173,21 @@ context("ASN desk", () => {
 		);
 	});
 
+	it("splits the order line of an item tracked by batch", () => {
+		cy.intercept("GET", "/api/method/*.get_purchase_order_items*", {
+			message: [{ ...order_line("PO-1", 1, "FG-1", 10), has_batch_no: true }],
+		});
+
+		open_new_asn();
+		set_line(0, "purchase_order", "PO-1");
+		set_line(0, "item_code", "FG-1");
+		set_line(0, "batch_no", "LOT-A");
+		set_line(0, "qty", 4);
+
+		duplicate_line(0);
+		line(1).should("include", { purchase_order_item: "line-1", qty: 6, batch_no: "" });
+	});
+
 	it("gives a duplicated row its own order line", () => {
 		cy.intercept("GET", "/api/method/*.get_purchase_order_items*", {
 			message: [order_line("PO-1", 1, "FG-1", 4), order_line("PO-1", 2, "FG-1", 8)],
