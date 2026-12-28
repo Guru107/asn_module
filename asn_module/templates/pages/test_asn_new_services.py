@@ -921,11 +921,15 @@ class TestBulkRowFieldChecks(IntegrationTestCase):
 		self.assertNotIn("<", error["message"])
 		self.assertEqual(len(parse_bulk_csv_content(self._line(invoice_no="X" * 140))), 1)
 
-	def test_batch_no_over_140_characters_is_a_row_error(self):
-		content = f"supplier_invoice_no,purchase_order,item_code,batch_no\nINV-1,PO-1,ITEM-1,{'X' * 141}\n"
-		error = self._first_error(content.encode())
-		self.assertEqual((error["row_number"], error["field"]), (2, "batch_no"))
-		self.assertIn("batch_no is longer than 140 characters", error["message"])
+	def test_text_over_140_characters_is_a_row_error(self):
+		for field in ("batch_no", "lr_no", "transporter_name", "vehicle_number", "driver_contact"):
+			with self.subTest(field=field):
+				content = (
+					f"supplier_invoice_no,purchase_order,item_code,{field}\nINV-1,PO-1,ITEM-1,{'X' * 141}\n"
+				)
+				error = self._first_error(content.encode())
+				self.assertEqual((error["row_number"], error["field"]), (2, field))
+				self.assertIn(f"{field} is longer than 140 characters", error["message"])
 
 
 class TestBulkUploadBounds(IntegrationTestCase):

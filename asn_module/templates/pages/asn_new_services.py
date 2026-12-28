@@ -196,7 +196,14 @@ def _parse_bulk_row(raw: dict, line_no: int) -> ParsedBulkRow:
 			invoice_no,
 			_("Row {0}: enter a purchase_order or a subcontracting_order, not both.").format(line_no),
 		)
-	for doctype, field in (("ASN", "supplier_invoice_no"), ("ASN Item", "batch_no")):
+	for doctype, field in (
+		("ASN", "supplier_invoice_no"),
+		("ASN", "lr_no"),
+		("ASN", "transporter_name"),
+		("ASN", "vehicle_number"),
+		("ASN", "driver_contact"),
+		("ASN Item", "batch_no"),
+	):
 		_validate_length(
 			cells[field], doctype=doctype, field=field, row_number=line_no, invoice_no=invoice_no
 		)
