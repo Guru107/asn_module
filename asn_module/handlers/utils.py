@@ -1,10 +1,26 @@
 import frappe
 from frappe import _
+from frappe.desk.utils import slug
 from frappe.query_builder import DocType
 from frappe.utils import cint, flt, today
 
 # Since #134 the first linked receipt leaves its ASN in one of these: the ASN is fully booked.
 BOOKED_ASN_STATUSES = ("Received", "Closed")
+
+
+def open_existing(doctype: str, name: str) -> dict:
+	"""Scan result for a document that already exists, draft or submitted."""
+	frappe.has_permission(doctype, "read", name, throw=True)
+	if cint(frappe.db.get_value(doctype, name, "docstatus")):
+		message = _("Existing {0} {1} opened").format(_(doctype), name)
+	else:
+		message = _("Existing draft {0} {1} opened").format(_(doctype), name)
+	return {
+		"doctype": doctype,
+		"name": name,
+		"url": f"/app/{slug(doctype)}/{name}",
+		"message": message,
+	}
 
 
 def fiscal_year_for_date(date: str, company: str | None = None) -> str | None:

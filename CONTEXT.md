@@ -32,7 +32,7 @@ _Avoid_: sr_no, line no, idx (the bulk upload column keeps its name `sr_no`)
 
 **Batch**:
 The supplier's lot number declared on a Material ASN's line, for an item tracked by batch. On receipt it becomes the stock Batch of the goods: an existing Batch of that item is reused, and a missing one is created. Two ASN Lines may share one Purchase Order line only when their Batches differ. Job ASNs carry no Batch.
-_Avoid_: lot, lot number, batch_no
+_Avoid_: lot, lot number, batch_no (the bulk upload column keeps its name `batch_no`)
 
 **Gate Pass Mode**:
 A site-wide switch, off unless the site turns it on. It is read when the ASN barcode or QR is scanned. When it is on, that scan creates a draft Gate Pass. When it is off, a Material ASN scan creates a draft Purchase Receipt and a Job ASN scan creates a draft Subcontracting Receipt.

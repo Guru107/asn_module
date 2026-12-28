@@ -783,6 +783,25 @@ def seed_portal_whole_number_uom_context():
 
 
 @frappe.whitelist(methods=["POST"])
+def seed_portal_batch_context():
+	"""A portal purchase order of 10 for an item tracked by batch."""
+	_assert_e2e_seeders_enabled()
+
+	supplier, portal_user, portal_password = _portal_e2e_supplier()
+	item_code = "_Cypress Batch Item"
+	_ensure_cypress_item(item_code)
+	frappe.db.set_value("Item", item_code, "has_batch_no", 1)
+	po = _cypress_purchase_order(
+		supplier=supplier.name,
+		qty=10,
+		item_code=item_code,
+		warehouse=_ensure_cypress_warehouse("_Cypress Batch Warehouse"),
+		branch=None,
+	)
+	return {"portal_user": portal_user, "portal_password": portal_password, "purchase_order": po.name}
+
+
+@frappe.whitelist(methods=["POST"])
 def seed_portal_draft_remaining_context():
 	"""Ordered 10, this supplier's draft declares 6. Another supplier has a draft too.
 

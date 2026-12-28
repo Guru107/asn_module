@@ -89,6 +89,10 @@ class TestASNNewSearch(IntegrationTestCase):
 				],
 			),
 			patch(
+				"asn_module.templates.pages.asn_new_search.items_tracked_by_batch",
+				return_value={"ITEM-001"},
+			),
+			patch(
 				"asn_module.templates.pages.asn_new_search.frappe.get_all",
 				return_value=[
 					{
@@ -122,6 +126,7 @@ class TestASNNewSearch(IntegrationTestCase):
 		self.assertEqual(rows[0]["sr_no"], "1")
 		self.assertEqual(rows[0]["item_name"], "Widget 1")
 		self.assertEqual(rows[0]["remaining_qty"], 3)
+		self.assertTrue(rows[0]["has_batch_no"])
 
 	def test_get_supplier_raises_when_none(self):
 		with (
@@ -182,6 +187,10 @@ class TestASNNewSearch(IntegrationTestCase):
 				],
 			),
 			patch(
+				"asn_module.templates.pages.asn_new_search.items_tracked_by_batch",
+				return_value=set(),
+			),
+			patch(
 				"asn_module.templates.pages.asn_new_search.frappe.get_all",
 				return_value=[
 					{
@@ -233,6 +242,10 @@ class TestASNNewSearch(IntegrationTestCase):
 				],
 			),
 			patch(
+				"asn_module.templates.pages.asn_new_search.items_tracked_by_batch",
+				return_value=set(),
+			),
+			patch(
 				"asn_module.templates.pages.asn_new_search.frappe.get_all",
 				return_value=[
 					{
@@ -282,6 +295,10 @@ class TestASNNewSearch(IntegrationTestCase):
 						transaction_date=_test_dates()["supplier_invoice_date"],
 					)
 				],
+			),
+			patch(
+				"asn_module.templates.pages.asn_new_search.items_tracked_by_batch",
+				return_value=set(),
 			),
 			patch(
 				"asn_module.templates.pages.asn_new_search.frappe.get_all",

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import csv
 import io
+from collections import Counter
 from dataclasses import dataclass, replace
 
 import frappe
@@ -10,10 +11,12 @@ from frappe import _
 from frappe.utils import escape_html, flt
 
 from asn_module.asn_module.doctype.asn.asn import (
+	items_tracked_by_batch,
 	over_receipt_allowance_qty,
 	remaining_qty_by_purchase_order_item,
 	remaining_qty_by_subcontracting_order_item,
 )
+from asn_module.handlers.purchase_receipt import batch_key
 from asn_module.stock_cap.api import breaches_for_asn_rows
 from asn_module.stock_cap.messages import format_breaches, may_see_stock_figures
 from asn_module.stock_cap.precision import flt_qty
@@ -36,6 +39,7 @@ BULK_CSV_HEADERS = [
 	"subcontracting_order",
 	"item_code",
 	"sr_no",
+	"batch_no",
 	"qty",
 	"rate",
 	"supplier_invoice_date",
@@ -76,6 +80,7 @@ class ParsedSingleRow:
 	uom: str
 	qty: float
 	rate: float | None = None
+	batch_no: str = ""
 
 
 @dataclass(frozen=True)
@@ -98,6 +103,7 @@ class ParsedBulkRow:
 	qty: float | None
 	rate: float | None
 	subcontracting_order: str = ""
+	batch_no: str = ""
 
 	@property
 	def order(self) -> str:
@@ -190,7 +196,17 @@ def _parse_bulk_row(raw: dict, line_no: int) -> ParsedBulkRow:
 			invoice_no,
 			_("Row {0}: enter a purchase_order or a subcontracting_order, not both.").format(line_no),
 		)
-	_validate_invoice_no_length(invoice_no, row_number=line_no)
+	for doctype, field in (
+		("ASN", "supplier_invoice_no"),
+		("ASN", "lr_no"),
+		("ASN", "transporter_name"),
+		("ASN", "vehicle_number"),
+		("ASN", "driver_contact"),
+		("ASN Item", "batch_no"),
+	):
+		_validate_length(
+			cells[field], doctype=doctype, field=field, row_number=line_no, invoice_no=invoice_no
+		)
 
 	at = {"row_number": line_no, "invoice_no": invoice_no}
 	values = {
@@ -340,14 +356,14 @@ def parse_optional_date(value: str | None, *, row_number: int, field: str, invoi
 		) from None
 
 
-def _validate_invoice_no_length(invoice_no: str, *, row_number: int) -> None:
-	max_length = frappe.get_meta("ASN").get_field("supplier_invoice_no").length or 140  # Data default
-	if len(invoice_no) > max_length:
+def _validate_length(value: str, *, doctype: str, field: str, row_number: int, invoice_no: str) -> None:
+	max_length = frappe.get_meta(doctype).get_field(field).length or 140  # Data default
+	if len(value) > max_length:
 		raise _row_error(
 			row_number,
-			"supplier_invoice_no",
+			field,
 			invoice_no,
-			_("Row {0}: supplier_invoice_no is longer than {1} characters.").format(row_number, max_length),
+			_("Row {0}: {1} is longer than {2} characters.").format(row_number, field, max_length),
 		)
 
 
@@ -656,10 +672,35 @@ def _validate_orders_are_open(supplier: str, rows: list[ParsedBulkRow]) -> None:
 		raise PortalValidationError(errors)
 
 
+def _batch_errors(rows: list[ParsedBulkRow]) -> list[dict]:
+	"""The ASN's own batch rule, checked here so every bad row is reported before any draft is queued."""
+	batch_rows = [row for row in rows if row.batch_no]
+	tracked = items_tracked_by_batch([row.item_code for row in batch_rows])
+	errors = []
+	for row in batch_rows:
+		if row.subcontracting_order:
+			message = _(
+				"Row {0}: item {1} is on a Subcontracting Order, which takes no batch. Remove batch_no {2}."
+			)
+		elif row.item_code not in tracked:
+			message = _("Row {0}: item {1} is not tracked by batch. Remove batch_no {2}.")
+		else:
+			continue
+		errors.append(
+			error_entry(
+				row_number=row.row_number,
+				invoice_no=row.supplier_invoice_no,
+				field="batch_no",
+				message=message.format(row.row_number, row.item_code, row.batch_no),
+			)
+		)
+	return errors
+
+
 def _merge_repeated_items(rows: list[ParsedBulkRow]) -> tuple[list[ParsedBulkRow], list[str]]:
 	"""Keep one row for an item an invoice repeats, with quantity 0 for the user to enter on the draft.
 
-	Rows that name different ``sr_no`` are different order lines, so each is kept. A row without
+	Rows that name a different ``sr_no`` or batch become different ASN Lines, so each is kept. A row without
 	one repeats the first ``sr_no`` the invoice names for that item. The first row's rate is kept.
 	"""
 	by_item: dict[tuple[str, str], list[ParsedBulkRow]] = {}
@@ -670,12 +711,12 @@ def _merge_repeated_items(rows: list[ParsedBulkRow]) -> tuple[list[ParsedBulkRow
 	warnings: list[str] = []
 	for (invoice_no, item_code), item_rows in by_item.items():
 		first_sr_no = next((row.sr_no for row in item_rows if row.sr_no), "")
-		by_sr_no: dict[str, list[ParsedBulkRow]] = {}
+		by_line: dict[tuple[str, str], list[ParsedBulkRow]] = {}
 		for row in item_rows:
-			by_sr_no.setdefault(row.sr_no or first_sr_no, []).append(row)
-		for sr_no, same_line in by_sr_no.items():
+			by_line.setdefault((row.sr_no or first_sr_no, batch_key(row.batch_no)), []).append(row)
+		for (sr_no, _batch), same_line in by_line.items():
 			if len(same_line) == 1:
-				kept.append(same_line[0])
+				kept.append(replace(same_line[0], sr_no=sr_no))
 				continue
 			kept.append(replace(same_line[0], sr_no=sr_no, qty=0.0))
 			warnings.append(
@@ -785,8 +826,11 @@ def _draft_items_by_row(rows: list[ParsedBulkRow]) -> tuple[dict[int, dict], lis
 			invoices_without_qty.setdefault((row.order, row.item_code), set()).add(row.supplier_invoice_no)
 
 	kept_rows, warnings = _merge_repeated_items(rows)
+	# Kept rows that share an order line differ by batch.
+	rows_on_line = Counter((row.supplier_invoice_no, row.item_code, row.sr_no) for row in kept_rows)
 	items: dict[int, dict] = {}
-	errors: list[dict] = []
+	# Only for items on the order: a supplier must not learn how any other item is set up.
+	errors = _batch_errors([row for row in rows if (row.order, row.item_code) in lines_by_item])
 	for row in sorted(kept_rows, key=lambda row: (row.qty is None, row.row_number)):
 		try:
 			if row.qty is None and len(invoices_without_qty[(row.order, row.item_code)]) > 1:
@@ -797,6 +841,15 @@ def _draft_items_by_row(rows: list[ParsedBulkRow]) -> tuple[dict[int, dict], lis
 					_(
 						"Row {0}: enter a qty. Another invoice also leaves it blank for item {1} on {2}."
 					).format(row.row_number, row.item_code, row.order),
+				)
+			if row.qty is None and rows_on_line[(row.supplier_invoice_no, row.item_code, row.sr_no)] > 1:
+				raise _row_error(
+					row.row_number,
+					"qty",
+					row.supplier_invoice_no,
+					_("Row {0}: enter a qty for each batch of item {1} on {2}.").format(
+						row.row_number, row.item_code, row.order
+					),
 				)
 			line, qty, warning = _pick_line_and_qty(row, lines_by_key, lines_by_item, remaining)
 		except PortalValidationError as exc:
@@ -810,6 +863,7 @@ def _draft_items_by_row(rows: list[ParsedBulkRow]) -> tuple[dict[int, dict], lis
 			order_field: row.order,
 			f"{order_field}_item": line.name,
 			"item_code": row.item_code,
+			"batch_no": row.batch_no,
 			"uom": line.uom,
 			"qty": qty,
 			"rate": flt(line.rate) if row.rate is None else row.rate,

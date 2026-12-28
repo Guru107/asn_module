@@ -278,20 +278,21 @@ def dispatch(code: str | None = None, device_info: str = "Desktop") -> dict:
 			if scan_doc.status != "Used":
 				validate_scan_code_row(scan_doc, action_key)
 		elif scan_doc.status == "Used":
-			logged = _latest_success_document(
-				action_key,
-				source_doctype,
-				source_name,
-				scan_doc.name,
-			)
-			if logged is not None and not _is_cancelled(logged):
-				logged.check_permission("read")
-				existing_result = {
-					"doctype": logged.doctype,
-					"name": logged.name,
-					"url": logged.get_url(),
-					"message": _("Existing {0} {1} opened").format(logged.doctype, logged.name),
-				}
+			# Looked up first: the document this code opened may be cancelled, deleted or a leftover
+			# draft, while an amendment or one made by hand took its place.
+			find_existing = action.get("find_existing")
+			existing_result = frappe.get_attr(find_existing)(source_name) if find_existing else None
+			if not existing_result:
+				logged = _latest_success_document(action_key, source_doctype, source_name, scan_doc.name)
+				if logged is not None and not _is_cancelled(logged):
+					logged.check_permission("read")
+					existing_result = {
+						"doctype": logged.doctype,
+						"name": logged.name,
+						"url": logged.get_url(),
+						"message": _("Existing {0} {1} opened").format(logged.doctype, logged.name),
+					}
+			if existing_result:
 				_record_reopened_scan(
 					scan_doc,
 					action_key,

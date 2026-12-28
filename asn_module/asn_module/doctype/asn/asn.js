@@ -90,6 +90,7 @@ const EMPTY_LINE = {
 	uom: "",
 	rate: null,
 	order_row: null,
+	batch_no: "",
 };
 
 function order_field_of(row) {
@@ -138,7 +139,22 @@ function change_order(frm, cdt, cdn, order_field) {
 	frm.refresh_field("items");
 }
 
+// Rows may share a Purchase Order line only by batch: the new row takes what the others leave of it.
+function line_to_split(item_lines, others, row) {
+	const lines = item_lines
+		.filter((line) => line.has_batch_no)
+		.map((line) => {
+			const taken = others
+				.filter((other) => other.purchase_order_item === line.purchase_order_item)
+				.reduce((total, other) => total + flt(other.qty), 0);
+			const left = flt(line.qty - taken, precision("qty", row));
+			return { ...line, qty: left > 0 ? left : null };
+		});
+	return lines.find((line) => line.qty) || lines[0];
+}
+
 // Puts the row on the item's first open order line, by Order Row, that no other row uses.
+// When all are used, an item tracked by batch splits one of them.
 async function pick_order_line(frm, cdt, cdn) {
 	const row = locals[cdt][cdn];
 	const item_code = row.item_code;
@@ -164,9 +180,10 @@ async function pick_order_line(frm, cdt, cdn) {
 	const line_field = `${order_field}_item`;
 	const item_lines = lines.filter((line) => line.item_code === item_code);
 	const others = frm.doc.items.filter((other) => other.name !== row.name);
-	const free = item_lines.find(
-		(line) => !others.some((other) => other[line_field] === line[line_field])
-	);
+	const free =
+		item_lines.find(
+			(line) => !others.some((other) => other[line_field] === line[line_field])
+		) || line_to_split(item_lines, others, row);
 	if (free) {
 		Object.assign(row, free);
 	} else {

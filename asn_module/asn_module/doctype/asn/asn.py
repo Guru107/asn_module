@@ -62,6 +62,7 @@ class ASN(WebsiteGenerator):
 		self._validate_po_qty()
 		self._validate_subcontracting_lines()
 		self._validate_order_lines()
+		self._validate_batches()
 		self._warn_stock_cap()
 
 	def before_submit(self):
@@ -452,6 +453,21 @@ class ASN(WebsiteGenerator):
 				)
 			)
 
+	def _validate_batches(self):
+		"""Only a Purchase Order line whose item is tracked by batch may declare a Batch."""
+		batch_rows = [row for row in self.items or [] if batch_key(row.batch_no)]
+		tracked = items_tracked_by_batch([row.item_code for row in batch_rows])
+		for row in batch_rows:
+			if row.subcontracting_order:
+				message = _(
+					"Row {0}: Item {1} is on a Subcontracting Order, which takes no batch. Remove batch {2}."
+				)
+			elif row.item_code not in tracked:
+				message = _("Row {0}: Item {1} is not tracked by batch. Remove batch {2}.")
+			else:
+				continue
+			frappe.throw(message.format(row.idx, escape_html(row.item_code), escape_html(row.batch_no)))
+
 	def _warn_stock_cap(self):
 		"""Surface cap breaches on save without blocking. Drafts must always be saveable.
 
@@ -478,6 +494,16 @@ class ASN(WebsiteGenerator):
 			return
 
 		throw_stock_cap_exceeded(breaches)
+
+
+def items_tracked_by_batch(item_codes: Sequence[str]) -> set[str]:
+	if not item_codes:
+		return set()
+	return set(
+		frappe.get_all(
+			"Item", filters={"name": ["in", list(set(item_codes))], "has_batch_no": 1}, pluck="name"
+		)
+	)
 
 
 def _validate_one_row_per_batch(purchase_order_item: str, rows: list) -> None:
@@ -837,6 +863,8 @@ def get_purchase_order_items(purchase_order: str, asn_name: str | None = None) -
 	ordered_qty_by_name = {poi.purchase_order_item: flt(poi.qty) for poi in po_items}
 	remaining_by_item = remaining_qty_by_purchase_order_item(ordered_qty_by_name, exclude_asn_name=asn_name)
 
+	tracked = items_tracked_by_batch([poi.item_code for poi in po_items])
+
 	result = []
 	for poi in po_items:
 		remaining_qty = remaining_by_item.get(poi.purchase_order_item, 0)
@@ -857,6 +885,7 @@ def get_purchase_order_items(purchase_order: str, asn_name: str | None = None) -
 				"uom": poi.uom,
 				"rate": poi.rate,
 				"order_row": poi.order_row,
+				"has_batch_no": poi.item_code in tracked,
 			}
 		)
 

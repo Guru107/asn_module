@@ -6,7 +6,7 @@ from unittest.mock import call, patch
 import frappe
 from frappe.exceptions import ValidationError as FrappeValidationError
 
-from asn_module.asn_module.doctype.asn.test_asn import create_purchase_order
+from asn_module.asn_module.doctype.asn.test_asn import _ensure_batch_item, create_purchase_order
 from asn_module.templates.pages import asn_new
 from asn_module.templates.pages.asn_new_services import (
 	BULK_ASN_JOB,
@@ -707,6 +707,7 @@ class TestASNNewPortalPage(IntegrationTestCase):
 				{
 					"sr_no": "2",
 					"item_code": "FG-001",
+					"batch_no": "",
 					"uom": "Nos",
 					"qty": 4,
 					"rate": 10,
@@ -1389,6 +1390,46 @@ class TestSingleFormSavesDraft(IntegrationTestCase):
 			patch("asn_module.templates.pages.asn_new._parse_single_rows", return_value=self._rows()),
 		):
 			return asn_new._create_single_asn(self.supplier)
+
+	def _save_batches(self, po, batches, asn_name=""):
+		line = po.items[0]
+		form = {
+			"selected_purchase_orders": [po.name],
+			"single_manual_purchase_order": [po.name] * len(batches),
+			"single_manual_sr_no": ["1"] * len(batches),
+			"single_manual_item_code": [line.item_code] * len(batches),
+			"single_manual_qty": [qty for _batch, qty in batches],
+			"single_manual_batch_no": [batch for batch, _qty in batches],
+		}
+		request = SimpleNamespace(form=SimpleNamespace(getlist=lambda field: form.get(field, [])))
+		with (
+			patch.object(frappe.local, "request", request, create=True),
+			patch.object(frappe.local, "form_dict", frappe._dict(asn_name=asn_name)),
+		):
+			return asn_new._create_single_asn(po.supplier).asn_names[0]
+
+	def test_the_single_form_splits_an_order_line_by_batch_and_keeps_it_on_edit(self):
+		po = create_purchase_order(qty=10, item_code=_ensure_batch_item())
+
+		name = self._save_batches(po, [("Lot-A", "4"), ("Lot-B", "")])
+		rows = asn_new.portal_draft_form(po.supplier, name)["rows"]
+		self.assertEqual([(row["batch_no"], row["qty"]) for row in rows], [("Lot-A", 4), ("Lot-B", 0)])
+
+		self._save_batches(po, [("Lot-A", "4"), ("Lot-B", "6")], asn_name=name)
+		self.assertEqual(
+			[(row.batch_no, row.qty) for row in frappe.get_doc("ASN", name).items],
+			[("Lot-A", 4), ("Lot-B", 6)],
+		)
+
+	def test_the_single_form_refuses_the_same_batch_twice_and_an_untracked_item(self):
+		po = create_purchase_order(qty=10, item_code=_ensure_batch_item())
+		with self.assertRaises(PortalValidationError) as raised:
+			self._save_batches(po, [("Lot-A", "4"), (" lot-a ", "6")])
+		self.assertIn("with batch lot-a is not allowed", str(raised.exception))
+
+		with self.assertRaises(frappe.ValidationError) as raised:
+			self._save_batches(create_purchase_order(qty=10), [("Lot-A", "4")])
+		self.assertIn("is not tracked by batch", str(raised.exception))
 
 	def test_the_single_form_saves_a_draft_and_does_not_submit(self):
 		result = self._create()

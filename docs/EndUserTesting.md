@@ -122,6 +122,7 @@ Log in as `supplier.a@test`.
 | 3-11 | New ASN on PO-1. Look at the Invoice Items list | ITEM-A shows "Remaining: 40" (the 3-5 draft holds back 60). ITEM-B is not listed (nothing left) | |
 | 3-11a | Tick ITEM-A, qty **50**, fill the header with a new invoice no. Save | "Row 1: qty 50.0 exceeds remaining PO qty 40.0." | |
 | 3-12 | Tick ITEM-A again, or use **Select all filtered** | A PO line can be added only once; no second row appears | |
+| 3-12b | On a PO with an item tracked by batch, tick the item, enter batch `LOT-A` and a qty, click **+** next to the batch, enter `LOT-B` and a qty. Save, then **Edit** | Two rows for the one order line, each with its batch and qty, before and after the save. The Batch box of an item not tracked by batch cannot be edited | |
 | 3-12a | Leave the page without saving. Open the 3-5 draft (its Rate boxes were left empty) | Each row shows the PO line rate | |
 | 3-13 | Open the 3-5 draft, click **Edit**, change ITEM-A qty to 70, Save | Redirects to the detail page with ITEM-A 70 | |
 | 3-14 | Click **Submit** on the 3-5 draft | Confirm dialog: "Submit this notice? Scan codes are created and the draft can no longer be edited." | |
@@ -157,7 +158,7 @@ Call it **ASN-J1**.
 
 | # | Steps | Expected | Result |
 |---|-------|----------|--------|
-| 3-25 | On `/asn_new` open the **Bulk ASN Upload** tab, click **Download CSV template** | `asn_bulk_upload_template.csv` downloads, header row only: `supplier_invoice_no, purchase_order, subcontracting_order, item_code, sr_no, qty, rate, supplier_invoice_date, supplier_invoice_amount, expected_delivery_date, vehicle_number, transporter_name, driver_contact, lr_no, lr_date` | |
+| 3-25 | On `/asn_new` open the **Bulk ASN Upload** tab, click **Download CSV template** | `asn_bulk_upload_template.csv` downloads, header row only: `supplier_invoice_no, purchase_order, subcontracting_order, item_code, sr_no, batch_no, qty, rate, supplier_invoice_date, supplier_invoice_amount, expected_delivery_date, vehicle_number, transporter_name, driver_contact, lr_no, lr_date` | |
 | 3-26 | Upload a CSV with a header renamed, then one without `item_code`, then one with neither order column | "Unknown CSV columns: ..." / "Missing CSV columns: item_code" / "Missing CSV columns: purchase_order or subcontracting_order" | |
 | 3-26a | Upload a header-only CSV | "Upload a CSV with rows." | |
 | 3-26b | A row with both a `purchase_order` and a `subcontracting_order`, then one with neither | "Row 2: enter a purchase_order or a subcontracting_order, not both." / "Row 2: Missing required fields: purchase_order or subcontracting_order." | |
@@ -272,15 +273,15 @@ How scanning behaves:
 | 5-9 | Submit the Purchase Receipt (full qty) | ASN-M1 **Received**. Each ASN Item has Received Qty = Shipped Qty, Discrepancy Qty 0 | |
 | 5-10 | Check `accounts.user@test`'s bell notifications | "Purchase Receipt <name> ready for billing" | |
 | 5-11 | Print the receipt with format **Purchase Receipt Scan Code** | Prints the barcode of the receipt's Scan Code only | |
-| 5-12 | Scan ASN-M1 once more | "Cannot create Purchase Receipt from ASN ASN-M1 with status Received" | |
+| 5-12 | Scan ASN-M1 once more | "Existing Purchase Receipt <PR> opened": the submitted receipt | |
 | 5-13 | As `stores.user@test`, scan the Purchase Receipt's code | Dialog "Not permitted": "You do not have enough permissions to access this resource. Please contact your manager to get access." Scan Log Failure row: "You do not have permission to perform this action. Required roles: Accounts User, Accounts Manager" | |
 | 5-14 | As `accounts.user@test`, scan the Purchase Receipt's code | "Purchase Invoice <PI> created from Purchase Receipt <PR>". Draft invoice with ASN = ASN-M1 and Supplier Invoice No/Date from the ASN | |
-| 5-15 | Scan the receipt code again | "Existing Purchase Invoice <PI> opened" | |
+| 5-15 | Scan the receipt code again | "Existing draft Purchase Invoice <PI> opened" | |
 | 5-15a | As Administrator (Accounts User cannot delete invoices), delete the 5-14 draft. As `accounts.user@test`, on the receipt use **Create > Purchase Invoice** and save | Same result as the scan: ASN = ASN-M1 and Supplier Invoice No/Date from the ASN. Delete this draft as Administrator and scan the receipt's code again before 5-16 | |
 | 5-16 | Submit the Purchase Invoice. Scan the receipt code again | Submitted. The scan says "Existing Purchase Invoice <PI> opened" | |
 | 5-17 | Open the receipt | No **Create > Purchase Invoice**: it is fully billed | |
 | 5-17a | As `accounts.user@test`, cancel the 5-16 invoice and click **Amend** on it (PI-1-1). Frappe allows one amendment per document, so make the second draft from the receipt: **Create > Purchase Invoice**, save (PI-2). Both have ASN = ASN-M1. Submit PI-1-1, then PI-2. Afterwards delete PI-2's draft as Administrator | PI-2 refused: "ASN ASN-M1 is already fully invoiced on Purchase Invoice PI-1-1. Cancel PI-1-1 to invoice it again." | |
-| 5-17b | Scan the receipt code once more | "This scan code has already been used and cannot be scanned again." (the invoice it made was cancelled; known limit) | |
+| 5-17b | Scan the receipt code once more | "Existing Purchase Invoice PI-1-1 opened": the invoice the code made was cancelled, so it opens the one that replaced it | |
 | 5-17c | Make a **Purchase Return** for 5 ITEM-A against the 5-9 receipt and submit | ASN-M1 stays **Received**, Received Qty unchanged | |
 
 ### 5.3 Short receipt closes the ASN
@@ -289,7 +290,7 @@ How scanning behaves:
 |---|-------|----------|--------|
 | 5-18 | Scan ASN-M3 (PO-3 ITEM-A 30). On the draft receipt change qty to **25**. Submit | ASN-M3 **Closed**. Received Qty 25, Discrepancy Qty 5 | |
 | 5-18a | Supplier A starts a new ASN on PO-3 (do not save) | ITEM-A shows "Remaining: 5": a Closed ASN frees what it did not deliver | |
-| 5-19 | Scan ASN-M3 again | "Cannot create Purchase Receipt from ASN ASN-M3 with status Closed" | |
+| 5-19 | Scan ASN-M3 again | "Existing Purchase Receipt <PR> opened": the submitted receipt | |
 | 5-20 | Cancel that Purchase Receipt | ASN-M3 back to **Submitted**, Received Qty 0, Discrepancy Qty 30 | |
 | 5-21 | As `accounts.user@test`, scan the cancelled receipt's code | "This scan code is not valid for scanning." (title "Scan not allowed") | |
 | 5-22 | Scan ASN-M3 and submit the new draft receipt with full 30 | "Purchase Receipt <PR> created from ASN ASN-M3". After submit, ASN-M3 **Received** | |
@@ -353,7 +354,7 @@ As System Manager turn **ASN Settings > Gate Pass Mode** on.
 | 7-4 | Look at the form and open row 1 | No **Get Items** button. No Add Row under either table. The row form has no Duplicate, Insert Above or Insert Below. (Only an API or import save can put two rows on one ASN line. It saves, and Submit refuses it: "Row 2: <item> is not on the ASN, or repeats a row above. Remove it.") | |
 | 7-5 | Submit. Print with **Gate Pass Scan Code** | Submitted; the Scan Code field is filled. The print shows the barcode only | |
 | 7-6 | Scan the Gate Pass code | "Purchase Receipt <PR> created from Gate Pass <GP>". Qty from each row's Receive Qty, ASN = ASN-GP1 | |
-| 7-7 | Scan the Gate Pass code again | "Existing Purchase Receipt <PR> opened" | |
+| 7-7 | Scan the Gate Pass code again | "Existing draft Purchase Receipt <PR> opened" | |
 | 7-7a | Reload the Gate Pass | The **Create** menu is gone; a **Purchase Receipt** group holds a button named after the 7-6 receipt | |
 | 7-8 | Submit the receipt | ASN-GP1 **Received**. The receipt code works for the invoice as in 5-14 | |
 | 7-8a | As `accounts.user@test`, scan the Gate Pass code | Refused: Gate Pass codes need Stock User or Stock Manager | |
@@ -370,7 +371,7 @@ As System Manager turn **ASN Settings > Gate Pass Mode** on.
 
 Turn Gate Pass Mode off afterwards.
 
-Known limit: once the invoice or receipt a code created is cancelled, scanning that code again gives "This scan code has already been used and cannot be scanned again." Make the next document by hand.
+Known limit: once the invoice or receipt a code created is cancelled, scanning that code again gives "This scan code has already been used and cannot be scanned again." Make the next document by hand; the code then opens that one. A used receipt code never makes a second invoice: if the receipt is only partly invoiced, it opens an existing invoice, so make the invoice for the rest by hand.
 
 ---
 
@@ -393,7 +394,7 @@ Gate Pass Mode **off** unless stated. Scanning starts at the Job ASN. Print the 
 | 8-6 | Scan **ASN-J1** (from 3-24) | "Subcontracting Receipt <SCR> created from ASN ASN-J1". Draft with FG-JOB qty 10 (the Shipped Qty), process loss 0, ASN = ASN-J1 | |
 | 8-7 | Scan ASN-J1 again | "Existing draft Subcontracting Receipt <SCR> opened" | |
 | 8-8 | Submit the Subcontracting Receipt | ASN-J1 **Received**. The receipt's **Scan Code** field is filled | |
-| 8-8a | Scan ASN-J1 again | "Cannot create Subcontracting Receipt from ASN ASN-J1 with status Received" | |
+| 8-8a | Scan ASN-J1 again | "Existing Subcontracting Receipt <SCR> opened" | |
 | 8-9 | Scan the Subcontracting Receipt code | "Purchase Receipt <PR> created from Subcontracting Receipt <SCR>". Draft for the subcontracting PO: line is the service item **SVC-JOB** (not FG-JOB), qty from the FG qty, Subcontracting Receipt = <SCR>, ASN = ASN-J1. (If Buying Settings > Auto Create Purchase Receipt is ticked, the receipt submit already made the draft, and the scan says "Existing draft Purchase Receipt <PR> opened") | |
 | 8-10 | Submit it, then scan its code as `accounts.user@test` | Draft **Purchase Invoice** from the Purchase Receipt, with ASN = ASN-J1 and Supplier Invoice No = the ASN's. ASN-J1's **Connections** list both documents, and it stays **Received** | |
 | 8-11 | On the submitted Subcontracting Receipt open **Create** | Only Purchase Receipt (and Subcontract Return) are offered, no Purchase Invoice. Its Scan Code opens a Purchase Receipt, never an invoice | |
@@ -411,7 +412,7 @@ Needs S-3 and **SCO-2** with its raw material sent to the supplier (Send to Subc
 | 8-15a | Scan ASN-J2 again | "Existing Gate Pass <GP> opened" | |
 | 8-15b | On that draft, change the line's Qty and Submit. Then put the Qty back | Refused: "Row 1: FG-JOB has qty <new>, the ASN has <Shipped Qty>." | |
 | 8-16 | Fill any fields your site's Gate Pass marks mandatory, submit it, scan its code | "Subcontracting Receipt <SCR> created from ASN ASN-J2" (names the ASN). Qty = Shipped Qty, ASN = ASN-J2 | |
-| 8-16a | Scan the Gate Pass code again | "Existing Subcontracting Receipt <SCR> opened" | |
+| 8-16a | Scan the Gate Pass code again | "Existing draft Subcontracting Receipt <SCR> opened" | |
 | 8-17 | Submit the Subcontracting Receipt, then scan the Gate Pass code | ASN-J2 **Received**. The scan creates nothing new: it opens the submitted receipt with "Existing Subcontracting Receipt <name> opened" | |
 
 Turn Gate Pass Mode off afterwards.

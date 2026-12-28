@@ -3,10 +3,11 @@ from erpnext.stock.doctype.purchase_receipt.purchase_receipt import (
 	make_purchase_invoice as make_purchase_invoice_from_pr,
 )
 from frappe import _
+from frappe.query_builder import DocType, Order
 from frappe.utils import cint, flt
 
 from asn_module.handlers.purchase_receipt import refuse_qty_declared_on_open_asns
-from asn_module.handlers.utils import fill_custom_fiscal_year, refuse_repeat_asn_booking
+from asn_module.handlers.utils import fill_custom_fiscal_year, open_existing, refuse_repeat_asn_booking
 
 
 def create_from_purchase_receipt(source_doctype: str, source_name: str, payload: dict) -> dict:
@@ -19,21 +20,13 @@ def create_from_purchase_receipt(source_doctype: str, source_name: str, payload:
 			_("Purchase Receipt {0} must be submitted before creating a Purchase Invoice").format(pr.name)
 		)
 
-	if flt(pr.per_billed) >= 100:
+	fully_billed = flt(pr.per_billed) >= 100
+	existing = _invoice_of_receipt(pr.name, fully_billed)
+	# A partly billed receipt still needs an invoice for the rest.
+	if existing and (fully_billed or existing.docstatus == 0):
+		return open_existing("Purchase Invoice", existing.name)
+	if fully_billed:
 		frappe.throw(_("Purchase Receipt {0} is already fully billed").format(pr.name))
-
-	existing_pi = frappe.db.get_value(
-		"Purchase Invoice Item",
-		{"purchase_receipt": pr.name, "docstatus": 0},
-		"parent",
-	)
-	if existing_pi:
-		return {
-			"doctype": "Purchase Invoice",
-			"name": existing_pi,
-			"url": f"/app/purchase-invoice/{existing_pi}",
-			"message": _("Existing draft Purchase Invoice {0} opened").format(existing_pi),
-		}
 
 	pi = make_purchase_invoice_from_pr(pr.name)
 	fill_custom_fiscal_year(pi)
@@ -45,6 +38,35 @@ def create_from_purchase_receipt(source_doctype: str, source_name: str, payload:
 		"url": f"/app/purchase-invoice/{pi.name}",
 		"message": _("Purchase Invoice {0} created from Purchase Receipt {1}").format(pi.name, pr.name),
 	}
+
+
+def find_invoice_from_purchase_receipt(purchase_receipt: str) -> dict | None:
+	per_billed = frappe.db.get_value("Purchase Receipt", purchase_receipt, "per_billed")
+	existing = _invoice_of_receipt(purchase_receipt, flt(per_billed) >= 100)
+	return open_existing("Purchase Invoice", existing.name) if existing else None
+
+
+def _invoice_of_receipt(purchase_receipt: str, fully_billed: bool) -> frappe._dict | None:
+	"""Name and docstatus of an uncancelled invoice billing this receipt.
+
+	A draft first while there is qty left to bill. After that a leftover draft can no longer
+	be submitted, so a submitted invoice comes first.
+	"""
+	invoice = DocType("Purchase Invoice")
+	row = DocType("Purchase Invoice Item")
+	invoices = (
+		frappe.qb.from_(invoice)
+		.join(row)
+		.on(row.parent == invoice.name)
+		.select(invoice.name, invoice.docstatus)
+		.where(
+			(row.purchase_receipt == purchase_receipt) & (invoice.docstatus != 2) & (invoice.is_return == 0)
+		)
+		.orderby(invoice.docstatus, order=Order.desc if fully_billed else Order.asc)
+		.orderby(invoice.creation, order=Order.desc)
+		.limit(1)
+	).run(as_dict=True)
+	return invoices[0] if invoices else None
 
 
 def stamp_asn_from_purchase_receipt(doc, method=None) -> None:

@@ -108,8 +108,8 @@ class TestEndToEndFlow(IntegrationTestCase):
 				remaining_qty_by_purchase_order_item({po_item.name: 10}, exclude_asn_name=asn.name),
 			)
 
-			with self.assertRaises(frappe.ValidationError):
-				dispatch(code=pr_code, device_info="E2E-Integration")
+			rescan = dispatch(code=pr_code, device_info="E2E-Integration")
+			self.assertEqual(rescan["name"], pr.name)
 			self.assertEqual(
 				frappe.db.count("Purchase Receipt", {"asn": asn.name, "docstatus": ["!=", 2]}), 1
 			)
