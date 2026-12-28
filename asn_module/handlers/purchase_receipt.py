@@ -6,7 +6,7 @@ from erpnext.buying.doctype.purchase_order.purchase_order import make_purchase_r
 from frappe import _
 from frappe.query_builder import Case
 from frappe.query_builder.functions import IfNull, Sum
-from frappe.utils import cint, flt
+from frappe.utils import cint, escape_html, flt
 
 from asn_module.handlers.gate_pass_create import _set_field, gate_pass_receive_qty
 from asn_module.handlers.utils import (
@@ -884,6 +884,51 @@ def _unique(values: list[str]) -> list[str]:
 	return list(dict.fromkeys(values))
 
 
+def _batch_key(batch_no: str | None) -> str:
+	# casefold: Batch names are case-insensitive in the database.
+	return (batch_no or "").strip().casefold()
+
+
+def _ensure_batches(asn, asn_items: list) -> dict[str, str]:
+	"""Create the Batches these ASN Lines declare that do not exist yet; return names by batch key."""
+	batch_lines = [row for row in asn_items if _batch_key(row.batch_no)]
+	if not batch_lines:
+		return {}
+
+	batches = {
+		_batch_key(batch.name): batch
+		for batch in frappe.get_all(
+			"Batch",
+			filters={"name": ["in", [row.batch_no.strip() for row in batch_lines]]},
+			fields=["name", "item"],
+		)
+	}
+	missing = []
+	# Check every line before creating any Batch.
+	for row in batch_lines:
+		key = _batch_key(row.batch_no)
+		if key not in batches:
+			batches[key] = frappe._dict(name=row.batch_no.strip(), item=row.item_code)
+			missing.append(batches[key])
+		elif batches[key].item != row.item_code:
+			frappe.throw(
+				_("ASN {0} Row {1}: Batch {2} belongs to Item {3}, not Item {4}.").format(
+					asn.name,
+					row.idx,
+					escape_html(batches[key].name),
+					escape_html(batches[key].item),
+					escape_html(row.item_code),
+				)
+			)
+
+	for batch in missing:
+		# System-side record, as in ERPNext's make_batch: the receipt's user may lack Batch permissions.
+		frappe.get_doc(
+			{"doctype": "Batch", "batch_id": batch.name, "item": batch.item, "supplier": asn.supplier}
+		).insert(ignore_permissions=True)
+	return {key: batch.name for key, batch in batches.items()}
+
+
 def _apply_asn_fields(pr, asn, *, gate_pass=None) -> None:
 	"""Stamp the ASN onto a receipt. With a Gate Pass, keep the qty already on the receipt's rows."""
 	pr.supplier = asn.supplier
@@ -929,10 +974,14 @@ def _apply_asn_fields(pr, asn, *, gate_pass=None) -> None:
 		if gate_pass is None:
 			pr_item.qty = flt(asn_item.qty)
 			pr_item.stock_qty = flt(asn_item.qty) * flt(pr_item.conversion_factor or 1)
-		pr_item.batch_no = asn_item.batch_no
 		pr_item.serial_no = asn_item.serial_nos
 		_set_amounts_from_qty(pr, pr_item)
 		asn_item_pairs.append((pr_item, asn_item))
+
+	# The receipt's batch_no is a Link, so the Batches must exist before it is inserted.
+	batch_names = _ensure_batches(asn, [asn_item for _pr_item, asn_item in asn_item_pairs])
+	for pr_item, asn_item in asn_item_pairs:
+		pr_item.batch_no = batch_names.get(_batch_key(asn_item.batch_no))
 
 	pr._asn_item_pairs = asn_item_pairs
 
