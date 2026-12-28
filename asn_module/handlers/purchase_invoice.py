@@ -21,7 +21,7 @@ def create_from_purchase_receipt(source_doctype: str, source_name: str, payload:
 		)
 
 	fully_billed = flt(pr.per_billed) >= 100
-	existing = _invoice_of_receipt(pr.name)
+	existing = _invoice_of_receipt(pr.name, fully_billed)
 	# A partly billed receipt still needs an invoice for the rest.
 	if existing and (fully_billed or existing.docstatus == 0):
 		return open_existing("Purchase Invoice", existing.name)
@@ -41,12 +41,17 @@ def create_from_purchase_receipt(source_doctype: str, source_name: str, payload:
 
 
 def find_invoice_from_purchase_receipt(purchase_receipt: str) -> dict | None:
-	existing = _invoice_of_receipt(purchase_receipt)
+	per_billed = frappe.db.get_value("Purchase Receipt", purchase_receipt, "per_billed")
+	existing = _invoice_of_receipt(purchase_receipt, flt(per_billed) >= 100)
 	return open_existing("Purchase Invoice", existing.name) if existing else None
 
 
-def _invoice_of_receipt(purchase_receipt: str) -> frappe._dict | None:
-	"""Name and docstatus of an uncancelled invoice billing this receipt, a draft first."""
+def _invoice_of_receipt(purchase_receipt: str, fully_billed: bool) -> frappe._dict | None:
+	"""Name and docstatus of an uncancelled invoice billing this receipt.
+
+	A draft first while there is qty left to bill. After that a leftover draft can no longer
+	be submitted, so a submitted invoice comes first.
+	"""
 	invoice = DocType("Purchase Invoice")
 	row = DocType("Purchase Invoice Item")
 	invoices = (
@@ -57,7 +62,7 @@ def _invoice_of_receipt(purchase_receipt: str) -> frappe._dict | None:
 		.where(
 			(row.purchase_receipt == purchase_receipt) & (invoice.docstatus != 2) & (invoice.is_return == 0)
 		)
-		.orderby(invoice.docstatus)
+		.orderby(invoice.docstatus, order=Order.desc if fully_billed else Order.asc)
 		.orderby(invoice.creation, order=Order.desc)
 		.limit(1)
 	).run(as_dict=True)

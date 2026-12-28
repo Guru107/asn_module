@@ -276,7 +276,7 @@ How scanning behaves:
 | 5-12 | Scan ASN-M1 once more | "Existing Purchase Receipt <PR> opened": the submitted receipt | |
 | 5-13 | As `stores.user@test`, scan the Purchase Receipt's code | Dialog "Not permitted": "You do not have enough permissions to access this resource. Please contact your manager to get access." Scan Log Failure row: "You do not have permission to perform this action. Required roles: Accounts User, Accounts Manager" | |
 | 5-14 | As `accounts.user@test`, scan the Purchase Receipt's code | "Purchase Invoice <PI> created from Purchase Receipt <PR>". Draft invoice with ASN = ASN-M1 and Supplier Invoice No/Date from the ASN | |
-| 5-15 | Scan the receipt code again | "Existing Purchase Invoice <PI> opened" | |
+| 5-15 | Scan the receipt code again | "Existing draft Purchase Invoice <PI> opened" | |
 | 5-15a | As Administrator (Accounts User cannot delete invoices), delete the 5-14 draft. As `accounts.user@test`, on the receipt use **Create > Purchase Invoice** and save | Same result as the scan: ASN = ASN-M1 and Supplier Invoice No/Date from the ASN. Delete this draft as Administrator and scan the receipt's code again before 5-16 | |
 | 5-16 | Submit the Purchase Invoice. Scan the receipt code again | Submitted. The scan says "Existing Purchase Invoice <PI> opened" | |
 | 5-17 | Open the receipt | No **Create > Purchase Invoice**: it is fully billed | |
@@ -354,7 +354,7 @@ As System Manager turn **ASN Settings > Gate Pass Mode** on.
 | 7-4 | Look at the form and open row 1 | No **Get Items** button. No Add Row under either table. The row form has no Duplicate, Insert Above or Insert Below. (Only an API or import save can put two rows on one ASN line. It saves, and Submit refuses it: "Row 2: <item> is not on the ASN, or repeats a row above. Remove it.") | |
 | 7-5 | Submit. Print with **Gate Pass Scan Code** | Submitted; the Scan Code field is filled. The print shows the barcode only | |
 | 7-6 | Scan the Gate Pass code | "Purchase Receipt <PR> created from Gate Pass <GP>". Qty from each row's Receive Qty, ASN = ASN-GP1 | |
-| 7-7 | Scan the Gate Pass code again | "Existing Purchase Receipt <PR> opened" | |
+| 7-7 | Scan the Gate Pass code again | "Existing draft Purchase Receipt <PR> opened" | |
 | 7-7a | Reload the Gate Pass | The **Create** menu is gone; a **Purchase Receipt** group holds a button named after the 7-6 receipt | |
 | 7-8 | Submit the receipt | ASN-GP1 **Received**. The receipt code works for the invoice as in 5-14 | |
 | 7-8a | As `accounts.user@test`, scan the Gate Pass code | Refused: Gate Pass codes need Stock User or Stock Manager | |
@@ -371,7 +371,7 @@ As System Manager turn **ASN Settings > Gate Pass Mode** on.
 
 Turn Gate Pass Mode off afterwards.
 
-Known limit: once the invoice or receipt a code created is cancelled, scanning that code again gives "This scan code has already been used and cannot be scanned again." Make the next document by hand; the code then opens that one.
+Known limit: once the invoice or receipt a code created is cancelled, scanning that code again gives "This scan code has already been used and cannot be scanned again." Make the next document by hand; the code then opens that one. A used receipt code never makes a second invoice: if the receipt is only partly invoiced, it opens an existing invoice, so make the invoice for the rest by hand.
 
 ---
 
@@ -412,7 +412,7 @@ Needs S-3 and **SCO-2** with its raw material sent to the supplier (Send to Subc
 | 8-15a | Scan ASN-J2 again | "Existing Gate Pass <GP> opened" | |
 | 8-15b | On that draft, change the line's Qty and Submit. Then put the Qty back | Refused: "Row 1: FG-JOB has qty <new>, the ASN has <Shipped Qty>." | |
 | 8-16 | Fill any fields your site's Gate Pass marks mandatory, submit it, scan its code | "Subcontracting Receipt <SCR> created from ASN ASN-J2" (names the ASN). Qty = Shipped Qty, ASN = ASN-J2 | |
-| 8-16a | Scan the Gate Pass code again | "Existing Subcontracting Receipt <SCR> opened" | |
+| 8-16a | Scan the Gate Pass code again | "Existing draft Subcontracting Receipt <SCR> opened" | |
 | 8-17 | Submit the Subcontracting Receipt, then scan the Gate Pass code | ASN-J2 **Received**. The scan creates nothing new: it opens the submitted receipt with "Existing Subcontracting Receipt <name> opened" | |
 
 Turn Gate Pass Mode off afterwards.

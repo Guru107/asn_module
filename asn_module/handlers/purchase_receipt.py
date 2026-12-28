@@ -47,21 +47,15 @@ def _open_booked_receipt(asn) -> dict | None:
 	"""Open the submitted receipt of a Received or Closed ASN, which takes no other. None for an open ASN."""
 	if asn.status not in BOOKED_ASN_STATUSES:
 		return None
-	if _is_job_asn(asn):
-		bookings = {"Subcontracting Receipt": {}}
-	else:
-		bookings = {"Purchase Receipt": {}, "Purchase Invoice": {"update_stock": 1}}
-	for doctype, filters in bookings.items():
-		name = frappe.db.get_value(
-			doctype, {"asn": asn.name, "docstatus": 1, "is_return": 0, **filters}, "name", for_update=True
-		)
-		if name:
-			return open_existing(doctype, name)
-	frappe.throw(
-		_("Cannot create {0} from ASN {1} with status {2}").format(
-			_(next(iter(bookings))), asn.name, _(asn.status)
-		)
+	doctype = "Subcontracting Receipt" if _is_job_asn(asn) else "Purchase Receipt"
+	name = frappe.db.get_value(
+		doctype, {"asn": asn.name, "docstatus": 1, "is_return": 0}, "name", for_update=True
 	)
+	if not name:
+		frappe.throw(
+			_("Cannot create {0} from ASN {1} with status {2}").format(_(doctype), asn.name, _(asn.status))
+		)
+	return open_existing(doctype, name)
 
 
 def create_gate_pass_from_asn(source_doctype: str, source_name: str, payload: dict) -> dict:

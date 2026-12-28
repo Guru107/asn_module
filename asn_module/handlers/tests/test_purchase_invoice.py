@@ -14,6 +14,8 @@ from asn_module.handlers.purchase_invoice import (
 	create_from_purchase_receipt,
 	find_invoice_from_purchase_receipt,
 )
+from asn_module.qr_engine.dispatch import dispatch
+from asn_module.qr_engine.scan_codes import get_or_create_scan_code
 from asn_module.tests.compat import IntegrationTestCase
 from asn_module.utils.test_setup import apply_receipt_site_requirements
 
@@ -329,6 +331,20 @@ class TestCreatePurchaseInvoice(IntegrationTestCase):
 		self.assertEqual(find_invoice_from_purchase_receipt(pr.name)["name"], invoice.name)
 		invoice.cancel()
 		self.assertIsNone(find_invoice_from_purchase_receipt(pr.name))
+
+	def test_a_leftover_draft_does_not_hide_the_invoice_of_a_fully_billed_receipt(self):
+		pr = self._make_submitted_purchase_receipt()
+		code = get_or_create_scan_code("create_purchase_invoice", "Purchase Receipt", pr.name)
+		by_hand = make_pi_from_pr(pr.name)
+		by_hand.insert(ignore_permissions=True)
+		draft = make_pi_from_pr(pr.name)
+		draft.insert(ignore_permissions=True)
+		# Still unbilled: the scan opens a draft and uses the code.
+		self.assertEqual(dispatch(code=code)["name"], draft.name)
+		by_hand.submit()
+
+		self.assertEqual(create_from_purchase_receipt("Purchase Receipt", pr.name, {})["name"], by_hand.name)
+		self.assertEqual(dispatch(code=code)["name"], by_hand.name)
 
 	def test_rejects_fully_billed_purchase_receipt(self):
 		pr = self._make_submitted_purchase_receipt(per_billed=100)
