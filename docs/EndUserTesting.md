@@ -157,7 +157,7 @@ Call it **ASN-J1**.
 
 | # | Steps | Expected | Result |
 |---|-------|----------|--------|
-| 3-25 | On `/asn_new` open the **Bulk ASN Upload** tab, click **Download CSV template** | `asn_bulk_upload_template.csv` downloads, header row only: `supplier_invoice_no, purchase_order, subcontracting_order, item_code, sr_no, qty, rate, supplier_invoice_date, supplier_invoice_amount, expected_delivery_date, vehicle_number, transporter_name, driver_contact, lr_no, lr_date` | |
+| 3-25 | On `/asn_new` open the **Bulk ASN Upload** tab, click **Download CSV template** | `asn_bulk_upload_template.csv` downloads, header row only: `supplier_invoice_no, purchase_order, subcontracting_order, item_code, sr_no, batch_no, qty, rate, supplier_invoice_date, supplier_invoice_amount, expected_delivery_date, vehicle_number, transporter_name, driver_contact, lr_no, lr_date` | |
 | 3-26 | Upload a CSV with a header renamed, then one without `item_code`, then one with neither order column | "Unknown CSV columns: ..." / "Missing CSV columns: item_code" / "Missing CSV columns: purchase_order or subcontracting_order" | |
 | 3-26a | Upload a header-only CSV | "Upload a CSV with rows." | |
 | 3-26b | A row with both a `purchase_order` and a `subcontracting_order`, then one with neither | "Row 2: enter a purchase_order or a subcontracting_order, not both." / "Row 2: Missing required fields: purchase_order or subcontracting_order." | |
