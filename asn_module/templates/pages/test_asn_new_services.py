@@ -6,6 +6,7 @@ from frappe.utils import add_days
 
 from asn_module.asn_module.doctype.asn.test_asn import (
 	_ensure_batch_item,
+	_ensure_item,
 	_over_receipt_allowance,
 	_resolve_test_company,
 	create_purchase_order,
@@ -595,6 +596,29 @@ class TestSparseBulkUpload(IntegrationTestCase):
 
 		self.assertEqual(self._validate(po, rows), ({"JOIN-1": [(2, 4), (2, 6)]}, []))
 
+	def test_batches_of_one_order_line_each_need_a_quantity(self):
+		po = self._batch_po(qty=10, item_count=2)
+		for sr_no in ("", "1"):
+			with self.subTest(sr_no=sr_no):
+				rows = [
+					self._row(po, 2, "SPLIT-1", batch_no="A", sr_no=sr_no, qty=4.0),
+					self._row(po, 3, "SPLIT-1", batch_no="B", sr_no=sr_no),
+				]
+				self.assertTrue(self._errors(po, rows)[0].startswith("Row 3: enter a qty for each batch"))
+
+		# Batches of different order lines split nothing, so a blank still takes the whole line.
+		rows = [self._row(po, n + 1, "SPLIT-1", batch_no=str(n), sr_no=str(n)) for n in (1, 2)]
+		self.assertEqual(self._validate(po, rows), ({"SPLIT-1": [(1, 10), (2, 10)]}, []))
+
+	def test_a_batch_error_does_not_reveal_an_item_that_is_not_on_the_order(self):
+		po = self._po(qty=10)
+		item_code = _ensure_item("_Test ASN Item 2")
+
+		errors = self._errors(po, [self._row(po, 2, "ORACLE-1", item_code=item_code, batch_no="A")])
+
+		self.assertEqual(errors[0], f"Row 2: item {item_code} is not on {po.name}.")
+		self.assertEqual(len(errors), 2)
+
 	def test_a_batch_on_an_item_not_tracked_by_batch_refuses_the_file(self):
 		po = self._po(qty=10)
 		item_code = po.items[0].item_code
@@ -896,6 +920,12 @@ class TestBulkRowFieldChecks(IntegrationTestCase):
 		self.assertEqual(error["invoice_no"], "X" * 141)
 		self.assertNotIn("<", error["message"])
 		self.assertEqual(len(parse_bulk_csv_content(self._line(invoice_no="X" * 140))), 1)
+
+	def test_batch_no_over_140_characters_is_a_row_error(self):
+		content = f"supplier_invoice_no,purchase_order,item_code,batch_no\nINV-1,PO-1,ITEM-1,{'X' * 141}\n"
+		error = self._first_error(content.encode())
+		self.assertEqual((error["row_number"], error["field"]), (2, "batch_no"))
+		self.assertIn("batch_no is longer than 140 characters", error["message"])
 
 
 class TestBulkUploadBounds(IntegrationTestCase):

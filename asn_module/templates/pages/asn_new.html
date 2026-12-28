@@ -736,7 +736,7 @@
 									<li>{{ _("Each row needs supplier_invoice_no, item_code, and either purchase_order or subcontracting_order. All other columns can be blank or left out.") }}</li>
 									<li>{{ _("A blank qty takes all that is left on the order for the item. A blank rate takes the order's rate.") }}</li>
 									<li>{{ _("One row per item. If the order has the same item on more than one row, use sr_no, the order's row number, to pick one.") }}</li>
-									<li>{{ _("To split an order line by batch, add a row for each batch with its batch_no and qty. This is only for items tracked by batch on a purchase_order.") }}</li>
+									<li>{{ _("To split an order line by batch, add a row for each batch with its batch_no and qty. The qty cannot be blank. This is only for items tracked by batch on a purchase_order.") }}</li>
 									<li>{{ _("Vehicle number and invoice amount can be filled in on the draft. Both are needed to submit it.") }}</li>
 								</ul>
 							</div>
@@ -1088,7 +1088,8 @@
 		);
 		const batchCell = makeBatchCell(entry);
 		batchCell.querySelector(".add-batch-row")?.addEventListener("click", () => {
-			const added = createRowElement(itemKey, { ...entry, batch_no: "", has_batch_no: true, qty: "" });
+			const rate = row.querySelector('[name="single_manual_rate"]').value;
+			const added = createRowElement(itemKey, { ...entry, batch_no: "", has_batch_no: true, qty: "", rate });
 			row.after(added);
 			added.querySelector('[name="single_manual_batch_no"]').focus();
 		});

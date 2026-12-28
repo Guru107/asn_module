@@ -28,8 +28,10 @@ context("Portal single ASN splits an order line by batch", () => {
 
 		field("single_manual_batch_no", 0).type("LOT-A");
 		field("single_manual_qty", 0).clear().type("4");
+		field("single_manual_rate", 0).clear().type("123");
 		cy.get("#single-manual-rows .add-batch-row").click();
 		rows().should("have.length", 2);
+		field("single_manual_rate", 1).should("have.value", "123");
 		field("single_manual_batch_no", 1).type("LOT-B");
 		field("single_manual_qty", 1).clear().type("6");
 
