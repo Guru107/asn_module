@@ -120,7 +120,7 @@ Log in as `supplier.a@test`.
 | 3-9 | With PO-1 set and items ticked, set Purchase Order to PO-2 | Confirm "Changing purchase order will clear selected items and rows. Continue?" OK switches to PO-2 with no rows. Cancel keeps PO-1 | |
 | 3-10 | Set PO-1, tick an item, then choose a Subcontracting Order | Confirm "Selecting a Subcontracting Order will clear the Purchase Order and its rows. Continue?" OK clears the PO. Setting a PO afterwards clears the Subcontracting Order | |
 | 3-11 | New ASN on PO-1. Look at the Invoice Items list | ITEM-A shows "Remaining: 40" (the 3-5 draft holds back 60). ITEM-B is not listed (nothing left) | |
-| 3-11a | Tick ITEM-A, qty **50**, fill the header with a new invoice no. Save | "Manual row 1: Row 1: qty 50.0 exceeds remaining PO qty 40.0." | |
+| 3-11a | Tick ITEM-A, qty **50**, fill the header with a new invoice no. Save | "Row 1: qty 50.0 exceeds remaining PO qty 40.0." | |
 | 3-12 | Tick ITEM-A again, or use **Select all filtered** | A PO line can be added only once; no second row appears | |
 | 3-12a | Leave the page without saving. Open the 3-5 draft (its Rate boxes were left empty) | Each row shows the PO line rate | |
 | 3-13 | Open the 3-5 draft, click **Edit**, change ITEM-A qty to 70, Save | Redirects to the detail page with ITEM-A 70 | |
