@@ -65,12 +65,15 @@ context("ASN stock cap", { testIsolation: false }, () => {
 			.its("cur_frm.doc.items.0.purchase_order", { timeout: 20000 })
 			.should("eq", seeded.purchase_order);
 		cy.fill_field("item_code", seeded.item_code, "Link");
-		cy.get_field("item_code", "Link").blur();
+		cy.get_field("item_code", "Link").focus().blur();
 		// Picking the item loads its order line, quantity included. Typing the quantity
 		// before that lands mixes the two values.
 		cy.window()
 			.its("cur_frm.doc.items.0.purchase_order_item", { timeout: 20000 })
 			.should("not.be.empty");
+		// Filling the item can scroll the row editor past Quantity, and get_field finds only
+		// inputs in view.
+		cy.get('.form-in-grid .frappe-control[data-fieldname="qty"]').scrollIntoView();
 		cy.get_field("qty", "Float").clear();
 		cy.fill_field("qty", qty, "Float").focus().blur();
 		cy.window().its("cur_frm.doc.items.0.qty").should("eq", qty);
