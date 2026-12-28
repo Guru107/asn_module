@@ -5,6 +5,7 @@ import frappe
 from frappe.utils import add_days
 
 from asn_module.asn_module.doctype.asn.test_asn import (
+	_ensure_item,
 	_over_receipt_allowance,
 	_resolve_test_company,
 	create_purchase_order,
@@ -40,6 +41,7 @@ from asn_module.utils.test_setup import (
 	before_tests,
 	build_purchase_order_with_mandatory_fields,
 	disable_hsn_validation,
+	reset_test_item_stock_flags,
 )
 
 
@@ -550,6 +552,81 @@ class TestSparseBulkUpload(IntegrationTestCase):
 		self.assertEqual([(item["qty"], item["rate"]) for item in items], [(0, 11)])
 		self.assertEqual(len(warnings), 1)
 		self.assertIn("rows 2, 3 repeat item", warnings[0])
+
+	def _batch_po(self, **kwargs):
+		# Its own item: a batch flag on the shared _Test ASN Item leaks into other tests (#190).
+		item_code = _ensure_item("_Test ASN Batch Item")
+		frappe.db.set_value("Item", item_code, "has_batch_no", 1, update_modified=False)
+		return self._po(item_code=item_code, **kwargs)
+
+	def test_rows_with_different_batches_become_separate_lines_of_one_draft(self):
+		po = self._batch_po(qty=10)
+		item_code = po.items[0].item_code
+		csv = (
+			"supplier_invoice_no,purchase_order,item_code,sr_no,qty,batch_no\n"
+			f"BATCH-{po.name},{po.name},{item_code},1,4, Lot-A \n"
+			f"BATCH-{po.name},{po.name},{item_code},1,6,Lot-B\n"
+		)
+
+		names, warnings = create_bulk_asns_for_supplier(po.supplier, parse_bulk_csv_content(csv.encode()))
+
+		self.assertEqual((len(names), warnings), (1, []))
+		self.assertEqual(
+			[(i.purchase_order_item, i.qty, i.batch_no) for i in frappe.get_doc("ASN", names[0]).items],
+			[(po.items[0].name, 4, "Lot-A"), (po.items[0].name, 6, "Lot-B")],
+		)
+
+	def test_rows_with_the_same_or_no_batch_are_still_folded(self):
+		po = self._batch_po(qty=10)
+		for batches in (("A", " a "), ("", "")):
+			with self.subTest(batches=batches):
+				rows = [
+					self._row(po, idx + 2, "FOLD-1", qty=2.0, batch_no=batch)
+					for idx, batch in enumerate(batches)
+				]
+				quantities, warnings = self._validate(po, rows)
+				self.assertEqual(quantities, {"FOLD-1": [(1, 0)]})
+				self.assertEqual(len(warnings), 1)
+				self.assertIn("rows 2, 3 repeat item", warnings[0])
+
+	def test_a_batch_row_without_sr_no_joins_the_line_the_invoice_names(self):
+		po = self._batch_po(qty=10, item_count=2)
+		rows = [
+			self._row(po, 2, "JOIN-1", qty=4.0, batch_no="A", sr_no="2"),
+			self._row(po, 3, "JOIN-1", qty=6.0, batch_no="B"),
+		]
+
+		self.assertEqual(self._validate(po, rows), ({"JOIN-1": [(2, 4), (2, 6)]}, []))
+
+	def test_a_batch_on_an_item_not_tracked_by_batch_refuses_the_file(self):
+		po = self._po(qty=10)
+		item_code = po.items[0].item_code
+		reset_test_item_stock_flags(item_code)
+
+		errors = self._errors(po, [self._row(po, 2, "NOBATCH-1", batch_no="LOT-1")])
+
+		self.assertEqual(
+			errors[0], f"Row 2: item {item_code} is not tracked by batch. Remove batch_no LOT-1."
+		)
+
+	def test_a_batch_on_a_subcontracting_order_row_refuses_the_file(self):
+		from asn_module.handlers.tests.test_subcontracting import TestSubcontractingHandlers
+
+		sco = TestSubcontractingHandlers()._make_integration_subcontracting_order()
+		item_code = sco.items[0].item_code
+		csv = (
+			"supplier_invoice_no,subcontracting_order,item_code,batch_no\n"
+			f"JOB-B,{sco.name},{item_code},LOT-1\n"
+		)
+
+		with self.assertRaises(PortalValidationError) as raised:
+			create_bulk_asns_for_supplier(sco.supplier, parse_bulk_csv_content(csv.encode()))
+
+		error = raised.exception.errors[0]
+		self.assertEqual((error["row_number"], error["field"]), (2, "batch_no"))
+		self.assertIn(f"item {item_code} is on a Subcontracting Order", error["message"])
+		self.assertIn("LOT-1", error["message"])
+		self.assertFalse(frappe.db.exists("ASN", {"supplier_invoice_no": "JOB-B"}))
 
 	def test_sr_no_decides_which_repeats_are_separate_lines(self):
 		po = self._po(qty=10, item_count=3)

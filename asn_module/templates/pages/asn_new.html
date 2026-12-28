@@ -735,6 +735,7 @@
 									<li>{{ _("Each row needs supplier_invoice_no, item_code, and either purchase_order or subcontracting_order. All other columns can be blank or left out.") }}</li>
 									<li>{{ _("A blank qty takes all that is left on the order for the item. A blank rate takes the order's rate.") }}</li>
 									<li>{{ _("One row per item. If the order has the same item on more than one row, use sr_no, the order's row number, to pick one.") }}</li>
+									<li>{{ _("To split an order row by batch, add a row for each batch with its batch_no and qty. This is only for items tracked by batch on a purchase_order. Fill in every column of that invoice: a draft with batches cannot be edited here.") }}</li>
 									<li>{{ _("Vehicle number and invoice amount can be filled in on the draft. Both are needed to submit it.") }}</li>
 								</ul>
 							</div>

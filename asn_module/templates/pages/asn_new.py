@@ -164,6 +164,19 @@ def _create_single_asn(supplier: str) -> CreateResult:
 				)
 			]
 		)
+	if draft_name and frappe.db.exists("ASN Item", {"parent": draft_name, "batch_no": ["is", "set"]}):
+		# This form has no batch and one row per order line: saving would drop batches and split lines.
+		raise PortalValidationError(
+			[
+				error_entry(
+					field="batch_no",
+					message=_(
+						"ASN {0} has lines with a batch, which this form cannot save. Submit it as it is, "
+						"or delete it and upload a corrected CSV."
+					).format(draft_name),
+				)
+			]
+		)
 	validate_supplier_invoices_not_reused(
 		supplier,
 		[_request_value("supplier_invoice_no")],
