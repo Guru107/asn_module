@@ -19,6 +19,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - On the supplier portal, errors on the single-ASN form and the bulk upload no longer show their row number twice ("Manual row 2: Manual row 2: …").
+- A Material ASN whose line names a batch that does not exist yet can now be received. Making the Purchase Receipt creates the Batch. A batch that belongs to another item is refused, and the message names the row, the batch and both items.
 
 ## [1.3.0] - 2026-12-26
 
