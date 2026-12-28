@@ -884,19 +884,19 @@ def _unique(values: list[str]) -> list[str]:
 	return list(dict.fromkeys(values))
 
 
-def _batch_key(batch_no: str | None) -> str:
+def batch_key(batch_no: str | None) -> str:
 	# casefold: Batch names are case-insensitive in the database.
 	return (batch_no or "").strip().casefold()
 
 
 def _ensure_batches(asn, asn_items: list) -> dict[str, str]:
 	"""Create the Batches these ASN Lines declare that do not exist yet; return names by batch key."""
-	batch_lines = [row for row in asn_items if _batch_key(row.batch_no)]
+	batch_lines = [row for row in asn_items if batch_key(row.batch_no)]
 	if not batch_lines:
 		return {}
 
 	batches = {
-		_batch_key(batch.name): batch
+		batch_key(batch.name): batch
 		for batch in frappe.get_all(
 			"Batch",
 			filters={"name": ["in", [row.batch_no.strip() for row in batch_lines]]},
@@ -906,7 +906,7 @@ def _ensure_batches(asn, asn_items: list) -> dict[str, str]:
 	missing = []
 	# Check every line before creating any Batch.
 	for row in batch_lines:
-		key = _batch_key(row.batch_no)
+		key = batch_key(row.batch_no)
 		if key not in batches:
 			batches[key] = frappe._dict(name=row.batch_no.strip(), item=row.item_code)
 			missing.append(batches[key])
@@ -930,7 +930,10 @@ def _ensure_batches(asn, asn_items: list) -> dict[str, str]:
 
 
 def _apply_asn_fields(pr, asn, *, gate_pass=None) -> None:
-	"""Stamp the ASN onto a receipt. With a Gate Pass, keep the qty already on the receipt's rows."""
+	"""Stamp the ASN onto a receipt and create the Batches it declares.
+
+	With a Gate Pass, keep the qty already on the receipt's rows.
+	"""
 	pr.supplier = asn.supplier
 	if not getattr(pr, "supplier_name", None):
 		pr.supplier_name = getattr(asn, "supplier_name", None) or asn.supplier
@@ -981,7 +984,7 @@ def _apply_asn_fields(pr, asn, *, gate_pass=None) -> None:
 	# The receipt's batch_no is a Link, so the Batches must exist before it is inserted.
 	batch_names = _ensure_batches(asn, [asn_item for _pr_item, asn_item in asn_item_pairs])
 	for pr_item, asn_item in asn_item_pairs:
-		pr_item.batch_no = batch_names.get(_batch_key(asn_item.batch_no))
+		pr_item.batch_no = batch_names.get(batch_key(asn_item.batch_no))
 
 	pr._asn_item_pairs = asn_item_pairs
 

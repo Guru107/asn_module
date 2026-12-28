@@ -11,7 +11,7 @@ from frappe.query_builder.functions import Function, IfNull, Sum
 from frappe.utils import cint, escape_html, flt, today
 from frappe.website.website_generator import WebsiteGenerator
 
-from asn_module.handlers.purchase_receipt import asn_dispatch_action_key
+from asn_module.handlers.purchase_receipt import asn_dispatch_action_key, batch_key
 from asn_module.qr_engine.scan_codes import resolve_scan_code
 from asn_module.stock_cap.api import breaches_for_asn_doc
 from asn_module.stock_cap.fetch import cap_branch_by_warehouse, fetch_cap_context
@@ -484,8 +484,7 @@ def _validate_one_row_per_batch(purchase_order_item: str, rows: list) -> None:
 	"""Rows may split a Purchase Order line only by batch: each becomes its own receipt row."""
 	rows_by_batch: dict[str, list] = {}
 	for row in rows:
-		# casefold: Batch names are case-insensitive in the database.
-		rows_by_batch.setdefault((row.batch_no or "").strip().casefold(), []).append(row)
+		rows_by_batch.setdefault(batch_key(row.batch_no), []).append(row)
 
 	for batch, same_batch in rows_by_batch.items():
 		if len(same_batch) < 2:

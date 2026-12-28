@@ -1568,6 +1568,27 @@ class TestMaterialGatePassScan(IntegrationTestCase):
 				self.assertEqual(batch.item, asn.items[0].item_code)
 				self.assertEqual(batch.supplier, asn.supplier)
 
+	def test_desk_create_from_a_gate_pass_creates_the_missing_batch(self):
+		with with_gate_pass_mode(True), integration_user_context():
+			item_code = _ensure_item("_Test ASN Batch Item")
+			frappe.db.set_value("Item", item_code, "has_batch_no", 1, update_modified=False)
+			batch_id = f"DESK-{frappe.generate_hash(length=8)}"
+			asn = make_test_asn(purchase_order=create_purchase_order(qty=4, item_code=item_code), qty=2)
+			asn.items[0].batch_no = batch_id
+			asn.insert(ignore_permissions=True)
+			asn.submit()
+			gate_pass_name = create_gate_pass_from_asn("ASN", asn.name, {})["name"]
+			frappe.db.set_value("Gate Pass", gate_pass_name, "docstatus", 1, update_modified=False)
+			create_from_gate_pass(gate_pass_name)
+			receipt = frappe.response.pop("message")
+			# The stamp hook reads this link; set it where the site lacks the custom field.
+			receipt.custom_gate_pass_reference = gate_pass_name
+			fill_custom_fiscal_year(receipt)  # the desk form fills this before save
+			receipt.insert(ignore_permissions=True)
+
+		self.assertEqual(receipt.items[0].batch_no, batch_id)
+		self.assertEqual(frappe.db.get_value("Batch", batch_id, "item"), item_code)
+
 	def test_receipt_reuses_a_batch_of_the_same_item(self):
 		item_code = _ensure_item("_Test ASN Batch Item")
 		frappe.db.set_value("Item", item_code, "has_batch_no", 1, update_modified=False)
