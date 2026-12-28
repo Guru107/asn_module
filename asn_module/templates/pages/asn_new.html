@@ -525,12 +525,7 @@
 						<strong>{{ _("Please fix the following errors:") }}</strong>
 						<ul class="mb-0 mt-2">
 							{% for error in single_errors %}
-							<li>
-								{% if error.row_number %}
-								{{ _("Manual row {0}:").format(error.row_number | e) }}
-								{% endif %}
-								{{ error.message | e }}
-							</li>
+							<li>{{ error.message | e }}</li>
 							{% endfor %}
 						</ul>
 					</div>
@@ -719,7 +714,6 @@
 							{% for error in bulk_errors %}
 							<li>
 								{% if error.invoice_no %}<strong>{{ _("Invoice") }} {{ error.invoice_no | e }}:</strong>{% endif %}
-								{% if error.row_number %}{{ _("Row {0}:").format(error.row_number | e) }}{% endif %}
 								{{ error.message | e }}
 							</li>
 							{% endfor %}

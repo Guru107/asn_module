@@ -1419,3 +1419,14 @@ class TestPortalTemplateEscapesServerText(IntegrationTestCase):
 		)
 		self.assertNotIn(self.PAYLOAD, html)
 		self.assertIn("&lt;img src=x onerror=alert(1)&gt;", html)
+
+	def test_row_errors_show_their_row_prefix_once(self):
+		# Row messages carry their own prefix, as the bulk result email shows them alone.
+		html = self._render(
+			single_errors=[
+				{"row_number": 2, "message": "Manual row 2: duplicate purchase_order + sr_no is not allowed."}
+			],
+			bulk_errors=[{"invoice_no": "INV-1", "row_number": 3, "message": "Row 3: qty is not a number."}],
+		)
+		self.assertEqual(html.count("Manual row 2:"), 1)
+		self.assertEqual(html.count("Row 3:"), 1)
