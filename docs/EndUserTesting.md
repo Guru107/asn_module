@@ -210,7 +210,7 @@ Log in as `stores.mgr@test`. Open **ASN > New**.
 | 4-6 | Remove the PO-1 row. Set ITEM-A qty to 31. Save | "Rows 1: Shipped qty 31.0 exceeds remaining PO qty 30.0" | |
 | 4-7 | Type qty 0 in a row | "Quantity must be greater than 0" and Qty goes back to 1 | |
 | 4-8 | Use Supplier Invoice No `INV-A-001`. Save | "Supplier Invoice No INV-A-001 already exists for Supplier Supplier A" | |
-| 4-9 | Fix it: PO-3 ITEM-A 30, invoice `INV-A-DESK`, vehicle set. Save, then Submit | Status **Submitted**, ASN Date today, **Scan Code (manual entry)** filled | |
+| 4-9 | Fix it: PO-3 ITEM-A 30, invoice `INV-A-DESK`, vehicle set. Save, then Submit | Status **Submitted**, ASN Date today, **Scan Code (manual entry)** filled, with its barcode below it | |
 | 4-10 | Log in as `stores.user@test`, create a draft ASN | Can save and delete the draft, but has no **Submit** button | |
 | 4-11 | Log in as `accounts.user@test`, open an ASN | Read-only | |
 
@@ -352,7 +352,7 @@ As System Manager turn **ASN Settings > Gate Pass Mode** on.
 | 7-2 | As `stores.user@test`, scan ASN-GP1 | "Gate Pass <GP> created from ASN ASN-GP1". Draft Gate Pass: Entry Type Gate In, Gate Pass Type Material, Document Reference Purchase Order, Reference Number PO-4, Company, Supplier A, vehicle, Invoice Number/Date and Challan Number/Date = the supplier invoice, ASN = ASN-GP1. Rows in the **Purchase Order Items** table: Qty (PO line qty), Receive Qty = Shipped Qty (Pending Qty is hidden); ASN Item visible when you open a row | |
 | 7-3 | Scan ASN-GP1 again | "Existing Gate Pass <GP> opened" | |
 | 7-4 | Look at the form and open row 1 | No **Get Items** button. No Add Row under either table. The row form has no Duplicate, Insert Above or Insert Below. (Only an API or import save can put two rows on one ASN line. It saves, and Submit refuses it: "Row 2: <item> is not on the ASN, or repeats a row above. Remove it.") | |
-| 7-5 | Submit. Print with **Gate Pass Scan Code** | Submitted; the Scan Code field is filled. The print shows the barcode only | |
+| 7-5 | Submit. Print with **Gate Pass Scan Code** | Submitted; the Scan Code field is filled, with its barcode below it. The print shows the barcode only | |
 | 7-6 | Scan the Gate Pass code | "Purchase Receipt <PR> created from Gate Pass <GP>". Qty from each row's Receive Qty, ASN = ASN-GP1 | |
 | 7-7 | Scan the Gate Pass code again | "Existing draft Purchase Receipt <PR> opened" | |
 | 7-7a | Reload the Gate Pass | The **Create** menu is gone; a **Purchase Receipt** group holds a button named after the 7-6 receipt | |
@@ -393,7 +393,7 @@ Gate Pass Mode **off** unless stated. Scanning starts at the Job ASN. Print the 
 |---|-------|----------|--------|
 | 8-6 | Scan **ASN-J1** (from 3-24) | "Subcontracting Receipt <SCR> created from ASN ASN-J1". Draft with FG-JOB qty 10 (the Shipped Qty), process loss 0, ASN = ASN-J1 | |
 | 8-7 | Scan ASN-J1 again | "Existing draft Subcontracting Receipt <SCR> opened" | |
-| 8-8 | Submit the Subcontracting Receipt | ASN-J1 **Received**. The receipt's **Scan Code** field is filled | |
+| 8-8 | Submit the Subcontracting Receipt | ASN-J1 **Received**. The receipt's **Scan Code** field is filled, with its barcode below it | |
 | 8-8a | Scan ASN-J1 again | "Existing Subcontracting Receipt <SCR> opened" | |
 | 8-9 | Scan the Subcontracting Receipt code | "Purchase Receipt <PR> created from Subcontracting Receipt <SCR>". Draft for the subcontracting PO: line is the service item **SVC-JOB** (not FG-JOB), qty from the FG qty, Subcontracting Receipt = <SCR>, ASN = ASN-J1. (If Buying Settings > Auto Create Purchase Receipt is ticked, the receipt submit already made the draft, and the scan says "Existing draft Purchase Receipt <PR> opened") | |
 | 8-10 | Submit it, then scan its code as `accounts.user@test` | Draft **Purchase Invoice** from the Purchase Receipt, with ASN = ASN-J1 and Supplier Invoice No = the ASN's. ASN-J1's **Connections** list both documents, and it stays **Received** | |

@@ -139,7 +139,7 @@ class TestHooks(IntegrationTestCase):
 				untagged += [(doctype, f["fieldname"]) for f in fields if f.get("module") != "ASN Module"]
 
 		self.assertEqual(untagged, [])
-		self.assertEqual(seen, 10)
+		self.assertEqual(seen, 13)
 
 	def test_global_on_trash_purges_scan_registry_for_draft_and_cancelled_documents(self):
 		wildcard = hooks.doc_events.get("*")
