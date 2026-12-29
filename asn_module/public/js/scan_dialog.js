@@ -65,14 +65,10 @@ asn_module.ScanDialog = class ScanDialog {
 			callback: (r) => {
 				this.is_processing = false;
 				if (r.message && r.message.success) {
-					frappe.show_alert(
-						{
-							message: __(r.message.message || "Document created"),
-							indicator: "green",
-						},
-						5
-					);
-					frappe.set_route(r.message.url);
+					// The browser can block a tab opened after a server reply,
+					// so the alert says when that happened.
+					const opened = window.open(r.message.url, "_blank");
+					asn_module.show_scan_result(r.message, !opened);
 				}
 			},
 			error: () => {

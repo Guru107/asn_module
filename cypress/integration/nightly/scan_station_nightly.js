@@ -16,6 +16,7 @@ context("Scan Station nightly", () => {
 
 	beforeEach(() => {
 		cy.login();
+		cy.stub_new_tab();
 	});
 
 	it("renders scan input", () => {

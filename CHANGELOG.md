@@ -7,12 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.4.0] - 2026-12-29
+
 ### Added
 
 - Each ASN Line shows its Order Row: the row number of its order line on the Purchase Order or Subcontracting Order. It is filled on every save, from the desk, the portal or bulk upload. Lines saved before this change show it blank until they are saved again.
 - ASN bulk upload has an optional `batch_no` column, for Purchase Order items tracked by batch. Rows for one order line with different batches become separate ASN Lines, each with its own quantity. A batch on any other item, or on a Subcontracting Order row, is refused.
 - The supplier portal's single-ASN form takes a batch for items tracked by batch, and the **+** button next to it splits the order line into another batch.
 - On the desk ASN form, picking an item tracked by batch again splits its Purchase Order line: the new line takes the quantity the others leave.
+- The desk forms of ASN, Purchase Receipt, Subcontracting Receipt and Gate Pass show the barcode of their Scan Code once submitted, so it can be scanned from the screen.
 
 ### Changed
 
@@ -20,6 +23,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - An ASN with two lines on one Purchase Order line is refused unless their batch numbers differ. An existing draft with such lines must be fixed before it can be saved or submitted.
 - An ASN line with a batch is refused on every save when its item is not tracked by batch, or when it is on a Subcontracting Order.
 - Scanning a code opens the document that already exists for it. A Received or Closed ASN opens its submitted receipt, and a code whose document was cancelled opens the one that replaced it. These scans were refused before. A partly invoiced receipt still gets an invoice for the rest.
+- Recent Scans on the Scan Station shows the document's type and name for each scan, and opens the document in a new browser tab. The station stays open and ready for the next scan. A failed scan names the scanned document, if the code is known, and is no longer a link.
+- A scan in the Ctrl+Shift+S dialog opens its document in a new browser tab instead of replacing the current page. If the browser blocks the tab, a message says so and has the link: allow pop-ups for the site on scanning computers.
 
 ### Fixed
 
@@ -153,7 +158,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Scan actions: QR and 16-character plain scan codes dispatch role-gated actions and write a Scan Log. Scanning a used code reopens the document it created.
 - Scan handlers for Purchase Receipt, Quality Inspection, stock transfer, purchase return, and subcontracting dispatch and receipt.
 
-[Unreleased]: https://github.com/Guru107/asn_module/compare/v1.3.0...HEAD
+[Unreleased]: https://github.com/Guru107/asn_module/compare/v1.4.0...HEAD
+[1.4.0]: https://github.com/Guru107/asn_module/compare/v1.3.0...v1.4.0
 [1.3.0]: https://github.com/Guru107/asn_module/compare/v1.2.0...v1.3.0
 [1.2.0]: https://github.com/Guru107/asn_module/compare/v1.1.2...v1.2.0
 [1.1.2]: https://github.com/Guru107/asn_module/compare/v1.1.1...v1.1.2

@@ -40,6 +40,26 @@ asn_module.parse_scan_input = function (value, copy) {
 	return { code: input.replace(/\s/g, "") };
 };
 
+// Tells the user what the scan did, with a link that opens the document in a new tab.
+asn_module.show_scan_result = function ({ url, name, message }, tab_blocked = false) {
+	const text = [message || __("Document created")];
+	if (tab_blocked) {
+		text.push(
+			__("Your browser blocked the new tab. Allow pop-ups for this site, or use the link:")
+		);
+	}
+	const link = `<a href="${frappe.utils.escape_html(
+		url
+	)}" target="_blank">${frappe.utils.escape_html(name || url)}</a>`;
+	frappe.show_alert(
+		{
+			message: `${frappe.utils.escape_html(text.join(" "))} ${link}`,
+			indicator: tab_blocked ? "orange" : "green",
+		},
+		tab_blocked ? 15 : 5
+	);
+};
+
 asn_module.load_scan_code_length = function (apply_length) {
 	frappe.call({
 		type: "GET",

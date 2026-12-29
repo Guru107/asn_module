@@ -20,6 +20,7 @@ from asn_module.asn_module.doctype.asn.test_asn import (
 	create_purchase_order,
 	make_test_asn,
 )
+from asn_module.custom_fields.scan_code import BARCODE_HTML
 from asn_module.handlers.purchase_invoice import create_from_purchase_receipt
 from asn_module.handlers.purchase_receipt import (
 	ASN_GATE_PASS_SCAN_ACTION,
@@ -156,6 +157,15 @@ class TestScanChainWiring(IntegrationTestCase):
 			self.assertTrue(field.no_copy, "a duplicate must not inherit another document's code")
 			fieldnames = [df.fieldname for df in meta.fields]
 			self.assertEqual(fieldnames.index("scan_code"), fieldnames.index(after) + 1)
+			self.assertEqual(fieldnames.index("scan_code_barcode"), fieldnames.index("scan_code") + 1)
+			barcode = meta.get_field("scan_code_barcode")
+			self.assertEqual(barcode.options, BARCODE_HTML, "stored as written, not altered by sanitizing")
+			self.assertTrue(barcode.print_hide, "print cannot render the desk form's template")
+		self.assertEqual(
+			frappe.get_meta("ASN").get_field("scan_code_barcode").options,
+			BARCODE_HTML.replace("doc.scan_code", "doc.scan_code_label"),
+			"the ASN's own copy of the template must stay escaped the same way",
+		)
 		for doctype in ("Purchase Invoice", "Subcontracting Order", "Stock Entry"):
 			self.assertIsNone(frappe.get_meta(doctype).get_field("scan_code"), doctype)
 

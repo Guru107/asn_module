@@ -2,7 +2,7 @@ import frappe
 from frappe import _
 from frappe.custom.doctype.custom_field.custom_field import create_custom_fields
 
-from asn_module.custom_fields.scan_code import scan_code_field
+from asn_module.custom_fields.scan_code import scan_code_fields
 
 
 def setup():
@@ -36,7 +36,7 @@ def setup():
 				"search_index": 1,
 			}
 		)
-	fields.append(scan_code_field("asn"))
+	fields.extend(scan_code_fields("asn"))
 	custom_fields = {"Gate Pass": fields}
 	if frappe.db.exists("DocType", "Gate Pass Item"):
 		# Receipts pair each Gate Pass row with its ASN line on this, not on row position.

@@ -757,6 +757,17 @@ class TestASN(IntegrationTestCase):
 		self.assertIn(f"{url}&kind=qr", html)
 		self.assertIn(f"{url}&kind=barcode", html)
 
+	def test_the_form_barcode_is_left_out_of_the_standard_print(self):
+		asn = make_test_asn()
+		asn.insert(ignore_permissions=True)
+		asn.submit()
+		asn.reload()
+
+		html = frappe.get_print("ASN", asn.name, print_format="Standard")
+
+		self.assertIn(asn.scan_code_label, html)
+		self.assertNotIn("scan_image", html)
+
 	def test_cancel_sets_status_cancelled(self):
 		asn = make_test_asn()
 		asn.insert(ignore_permissions=True)

@@ -61,22 +61,8 @@ frappe.pages["scan-station"].on_page_load = function (wrapper) {
 				$input.val("").prop("disabled", false).focus();
 
 				if (r.message && r.message.success) {
-					const doc_link = r.message.url
-						? ` <a href="${frappe.utils.escape_html(
-								r.message.url
-						  )}">${frappe.utils.escape_html(r.message.name || r.message.url)}</a>`
-						: "";
-					frappe.show_alert(
-						{
-							message:
-								frappe.utils.escape_html(
-									r.message.message || __("Document created")
-								) + doc_link,
-							indicator: "green",
-						},
-						5
-					);
-					// Stay on the station; refresh history so the new scan shows up.
+					// Stay on the station, ready for the next scan; the new entry opens the document.
+					asn_module.show_scan_result(r.message);
 					load_scan_history();
 				}
 			},
@@ -141,6 +127,8 @@ frappe.pages["scan-station"].on_page_load = function (wrapper) {
 					"scan_timestamp",
 					"action",
 					"result",
+					"source_doctype",
+					"source_name",
 					"result_doctype",
 					"result_name",
 					"error_message",
@@ -175,22 +163,31 @@ frappe.pages["scan-station"].on_page_load = function (wrapper) {
 			const safeAction = frappe.utils.escape_html(log.action || "");
 			const safeError = frappe.utils.escape_html(log.error_message || "");
 			let indicator = log.result === "Success" ? "green" : "red";
-			let link =
-				log.result === "Success" && log.result_doctype && log.result_name
-					? `/app/${frappe.router.slug(log.result_doctype)}/${encodeURIComponent(
-							log.result_name
-					  )}`
-					: "#";
-
-			html += `
-				<a href="${link}" class="list-group-item list-group-item-action">
-					<div class="d-flex justify-content-between">
-						<span class="indicator-pill ${indicator}">${safeAction}</span>
-						<small class="text-muted">${frappe.datetime.prettyDate(log.scan_timestamp)}</small>
-					</div>
-					${log.error_message ? `<small class="text-danger">${safeError}</small>` : ""}
-				</a>
+			const opens_document =
+				log.result === "Success" && log.result_doctype && log.result_name;
+			// A failed scan has no result: name the document that was scanned. An unknown code has none
+			// either, and dispatch logs the user in its place.
+			const doctype = opens_document ? log.result_doctype : log.source_doctype;
+			const docname = opens_document ? log.result_name : log.source_name;
+			const document_line =
+				doctype && docname && doctype !== "User"
+					? `<div>${frappe.utils.escape_html(`${__(doctype)} ${docname}`)}</div>`
+					: "";
+			const details = `
+				<div class="d-flex justify-content-between">
+					<span class="indicator-pill ${indicator}">${safeAction}</span>
+					<small class="text-muted">${frappe.datetime.prettyDate(log.scan_timestamp)}</small>
+				</div>
+				${document_line}
+				${log.error_message ? `<small class="text-danger">${safeError}</small>` : ""}
 			`;
+
+			if (opens_document) {
+				const url = frappe.utils.get_form_link(doctype, docname);
+				html += `<a href="${url}" target="_blank" class="list-group-item list-group-item-action">${details}</a>`;
+			} else {
+				html += `<div class="list-group-item">${details}</div>`;
+			}
 		});
 		html += "</div>";
 		$history.html(html);
@@ -204,5 +201,13 @@ frappe.pages["scan-station"].on_page_load = function (wrapper) {
 	$(wrapper).on("show", () => {
 		prefill_from_url();
 		$input.focus();
+	});
+
+	// Back from a document's tab, focus is on the link that opened it and the next scan would miss the input.
+	$(window).on("focus", () => {
+		// Not from under an open dialog: its text would land in the station and be scanned.
+		if ($input.is(":visible") && !(window.cur_dialog && window.cur_dialog.display)) {
+			$input.focus();
+		}
 	});
 };
