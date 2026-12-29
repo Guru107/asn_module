@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.4.0] - 2026-12-29
+
 ### Added
 
 - Each ASN Line shows its Order Row: the row number of its order line on the Purchase Order or Subcontracting Order. It is filled on every save, from the desk, the portal or bulk upload. Lines saved before this change show it blank until they are saved again.
@@ -153,7 +155,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Scan actions: QR and 16-character plain scan codes dispatch role-gated actions and write a Scan Log. Scanning a used code reopens the document it created.
 - Scan handlers for Purchase Receipt, Quality Inspection, stock transfer, purchase return, and subcontracting dispatch and receipt.
 
-[Unreleased]: https://github.com/Guru107/asn_module/compare/v1.3.0...HEAD
+[Unreleased]: https://github.com/Guru107/asn_module/compare/v1.4.0...HEAD
+[1.4.0]: https://github.com/Guru107/asn_module/compare/v1.3.0...v1.4.0
 [1.3.0]: https://github.com/Guru107/asn_module/compare/v1.2.0...v1.3.0
 [1.2.0]: https://github.com/Guru107/asn_module/compare/v1.1.2...v1.2.0
 [1.1.2]: https://github.com/Guru107/asn_module/compare/v1.1.1...v1.1.2
