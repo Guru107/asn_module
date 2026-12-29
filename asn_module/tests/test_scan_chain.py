@@ -161,6 +161,11 @@ class TestScanChainWiring(IntegrationTestCase):
 			barcode = meta.get_field("scan_code_barcode")
 			self.assertEqual(barcode.options, BARCODE_HTML, "stored as written, not altered by sanitizing")
 			self.assertTrue(barcode.print_hide, "print cannot render the desk form's template")
+		self.assertEqual(
+			frappe.get_meta("ASN").get_field("scan_code_barcode").options,
+			BARCODE_HTML.replace("doc.scan_code", "doc.scan_code_label"),
+			"the ASN's own copy of the template must stay escaped the same way",
+		)
 		for doctype in ("Purchase Invoice", "Subcontracting Order", "Stock Entry"):
 			self.assertIsNone(frappe.get_meta(doctype).get_field("scan_code"), doctype)
 
