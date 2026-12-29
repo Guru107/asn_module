@@ -1,6 +1,6 @@
 from frappe.custom.doctype.custom_field.custom_field import create_custom_fields
 
-from asn_module.custom_fields.scan_code import scan_code_field
+from asn_module.custom_fields.scan_code import scan_code_fields
 
 
 def setup():
@@ -20,15 +20,15 @@ def setup():
 				"no_copy": 1,
 				"search_index": 1,
 			},
-			scan_code_field("asn"),
+			*scan_code_fields("asn"),
 			{
 				"fieldname": "asn_items",
 				"module": "ASN Module",
 				"fieldtype": "JSON",
 				"label": "ASN Items Mapping",
 				"hidden": 1,
-				# Hidden, so placed after the Scan Code to keep that directly below the ASN link.
-				"insert_after": "scan_code",
+				# Hidden, so placed after the barcode to keep the Scan Code directly below the ASN link.
+				"insert_after": "scan_code_barcode",
 				# Row names belong to one inserted document; an amend or return must not carry it.
 				"no_copy": 1,
 			},

@@ -30,6 +30,7 @@
 		"draft_purchase_order",
 		"qr_section",
 		"scan_code_label",
+		"scan_code_barcode",
 		"remarks_section",
 		"remarks",
 		"route"
@@ -178,6 +179,14 @@
 			"read_only": 1
 		},
 		{
+			"fieldname": "scan_code_barcode",
+			"fieldtype": "HTML",
+			"label": "Scan Code Barcode",
+			"options": "<img src=\"/api/method/asn_module.qr_engine.generate.scan_image?code={{ doc.scan_code_label }}&amp;kind=barcode\" alt=\"Scan Code barcode\" style=\"max-width: 100%; max-height: 120px;\">",
+			"depends_on": "eval:doc.scan_code_label",
+			"print_hide": 1
+		},
+		{
 			"fieldname": "remarks_section",
 			"fieldtype": "Section Break",
 			"label": "Remarks"
@@ -200,7 +209,7 @@
 	"index_web_pages_for_search": 0,
 	"is_submittable": 1,
 	"links": [],
-	"modified": "2026-11-24 12:00:00.000000",
+	"modified": "2026-12-29 13:00:00.000000",
 	"modified_by": "Administrator",
 	"module": "ASN Module",
 	"name": "ASN",

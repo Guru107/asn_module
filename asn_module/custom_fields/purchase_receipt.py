@@ -1,6 +1,6 @@
 from frappe.custom.doctype.custom_field.custom_field import create_custom_fields
 
-from asn_module.custom_fields.scan_code import scan_code_field
+from asn_module.custom_fields.scan_code import scan_code_fields
 
 
 def setup():
@@ -32,7 +32,7 @@ def setup():
 				"no_copy": 1,
 			},
 			# After the hidden mapping so it reads directly below the ASN link.
-			scan_code_field("asn_items"),
+			*scan_code_fields("asn_items"),
 		]
 	}
 
