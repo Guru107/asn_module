@@ -18,10 +18,7 @@ context("ASN scan station", () => {
 	beforeEach(() => {
 		// Cypress test isolation clears the session between tests.
 		cy.login();
-		// Cypress drives one tab: record what the page asks to open instead of opening it.
-		cy.on("window:before:load", (win) => {
-			win.open = cy.stub().as("openTab").returns({});
-		});
+		cy.stub_new_tab();
 	});
 
 	it("renders scan input and rejects URLs without code query parameter", () => {

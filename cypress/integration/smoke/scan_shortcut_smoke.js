@@ -30,9 +30,7 @@ context("Global scan shortcut", () => {
 	});
 
 	it("opens the scanned document in a new tab and leaves the current page alone", () => {
-		cy.on("window:before:load", (win) => {
-			win.open = cy.stub().as("openTab").returns({});
-		});
+		cy.stub_new_tab();
 		cy.seed_context("asn_module.utils.cypress_helpers.seed_scan_station_context").then(
 			({ scan_code }) => {
 				cy.visit(`/${Cypress.env("routePrefix")}/asn/new`);
