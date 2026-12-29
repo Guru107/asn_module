@@ -48,3 +48,10 @@ Cypress.Commands.add("seed_context", (method, args = {}) => {
 		.then(() => cy.call(method, args))
 		.then((result) => (result && result.message ? result.message : result));
 });
+
+/** Cypress drives one tab: record what the page asks to open, as @openTab, instead of opening it. */
+Cypress.Commands.add("stub_new_tab", () => {
+	cy.on("window:before:load", (win) => {
+		win.open = cy.stub().as("openTab").returns({});
+	});
+});
