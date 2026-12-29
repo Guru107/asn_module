@@ -15,7 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - ASN bulk upload has an optional `batch_no` column, for Purchase Order items tracked by batch. Rows for one order line with different batches become separate ASN Lines, each with its own quantity. A batch on any other item, or on a Subcontracting Order row, is refused.
 - The supplier portal's single-ASN form takes a batch for items tracked by batch, and the **+** button next to it splits the order line into another batch.
 - On the desk ASN form, picking an item tracked by batch again splits its Purchase Order line: the new line takes the quantity the others leave.
-- The desk forms of ASN, Purchase Receipt, Subcontracting Receipt and Gate Pass show the barcode of their Scan Code, so it can be scanned from the screen.
+- The desk forms of ASN, Purchase Receipt, Subcontracting Receipt and Gate Pass show the barcode of their Scan Code once submitted, so it can be scanned from the screen.
 
 ### Changed
 

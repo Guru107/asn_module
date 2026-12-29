@@ -29,19 +29,40 @@ context("Scan Code barcode on desk forms", () => {
 		cy.get('.frappe-control[data-fieldname="scan_code_barcode"]').should("not.be.visible");
 	});
 
+	const BARCODE = '.frappe-control[data-fieldname="scan_code_barcode"]';
+	const openWithCode = (doctype, code, docstatus) => {
+		cy.visit(route(`${doctype}/new`));
+		cy.window()
+			.its("cur_frm.fields_dict.scan_code_barcode", { timeout: 20000 })
+			.should("exist");
+		cy.window().then((win) => {
+			const { cur_frm: frm } = win;
+			frm.doc[doctype === "asn" ? "scan_code_label" : "scan_code"] = code;
+			frm.doc.docstatus = docstatus;
+			frm.refresh_fields();
+			frm.layout.refresh_dependency();
+		});
+	};
+
 	["purchase-receipt", "subcontracting-receipt"].forEach((doctype) => {
-		it(`shows on a ${doctype} that has a code`, () => {
+		it(`shows on a submitted ${doctype} and not on a cancelled one`, () => {
 			const code = "23456789ABCDEFGH";
-			cy.visit(route(`${doctype}/new`));
-			cy.window()
-				.its("cur_frm.fields_dict.scan_code_barcode", { timeout: 20000 })
-				.should("exist");
-			cy.window().then((win) => {
-				win.cur_frm.doc.scan_code = code;
-				win.cur_frm.refresh_fields();
-				win.cur_frm.layout.refresh_dependency();
-			});
+			openWithCode(doctype, code, 1);
 			expectBarcode(code);
+			openWithCode(doctype, code, 2);
+			cy.get(BARCODE).should("not.be.visible");
+		});
+	});
+
+	// The API accepts any text in a read-only field, so a code is not always one of ours.
+	["asn", "purchase-receipt"].forEach((doctype) => {
+		it(`does not run script from a crafted code on ${doctype}`, () => {
+			openWithCode(doctype, 'x" onerror="window.crafted_code_ran=1//', 1);
+			cy.get(`${BARCODE} img`).should(($img) => {
+				expect($img[0].hasAttribute("onerror"), "has an onerror handler").to.eq(false);
+				expect($img[0].getAttribute("src")).to.contain("%22%20onerror");
+			});
+			cy.window().should("not.have.property", "crafted_code_ran");
 		});
 	});
 });
