@@ -60,7 +60,12 @@ context("ASN scan station", () => {
 					.first()
 					.should("contain", `Purchase Receipt ${name}`)
 					.and("have.attr", "target", "_blank")
-					.and("have.attr", "href", `/app/purchase-receipt/${encodeURIComponent(name)}`);
+					.and("have.attr", "href")
+					// The desk is /app on v15 and /desk on v16.
+					.and("be.oneOf", [
+						`/app/purchase-receipt/${encodeURIComponent(name)}`,
+						`/desk/purchase-receipt/${encodeURIComponent(name)}`,
+					]);
 			});
 	});
 

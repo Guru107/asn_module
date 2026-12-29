@@ -167,11 +167,10 @@ frappe.pages["scan-station"].on_page_load = function (wrapper) {
 				log.result === "Success" && log.result_doctype && log.result_name;
 			// A failed scan has no result: name the document that was scanned. An unknown code has none
 			// either, and dispatch logs the user in its place.
-			const has_document = opens_document || log.source_doctype !== "User";
 			const doctype = opens_document ? log.result_doctype : log.source_doctype;
 			const docname = opens_document ? log.result_name : log.source_name;
 			const document_line =
-				has_document && doctype && docname
+				doctype && docname && doctype !== "User"
 					? `<div>${frappe.utils.escape_html(`${__(doctype)} ${docname}`)}</div>`
 					: "";
 			const details = `
@@ -184,7 +183,7 @@ frappe.pages["scan-station"].on_page_load = function (wrapper) {
 			`;
 
 			if (opens_document) {
-				const url = `/app/${frappe.router.slug(doctype)}/${encodeURIComponent(docname)}`;
+				const url = frappe.utils.get_form_link(doctype, docname);
 				html += `<a href="${url}" target="_blank" class="list-group-item list-group-item-action">${details}</a>`;
 			} else {
 				html += `<div class="list-group-item">${details}</div>`;
