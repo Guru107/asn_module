@@ -16,6 +16,10 @@ context("Scan Station nightly", () => {
 
 	beforeEach(() => {
 		cy.login();
+		// Cypress drives one tab: record what the page asks to open instead of opening it.
+		cy.on("window:before:load", (win) => {
+			win.open = cy.stub().as("openTab").returns({});
+		});
 	});
 
 	it("renders scan input", () => {

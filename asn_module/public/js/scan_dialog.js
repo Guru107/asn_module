@@ -65,14 +65,7 @@ asn_module.ScanDialog = class ScanDialog {
 			callback: (r) => {
 				this.is_processing = false;
 				if (r.message && r.message.success) {
-					frappe.show_alert(
-						{
-							message: __(r.message.message || "Document created"),
-							indicator: "green",
-						},
-						5
-					);
-					frappe.set_route(r.message.url);
+					asn_module.open_scanned_document(r.message);
 				}
 			},
 			error: () => {

@@ -247,8 +247,9 @@ Call the 4-9 ASN **ASN-M3**.
 Confirm **ASN Settings > Gate Pass Mode** is off. Log in as `stores.user@test`.
 
 How scanning behaves:
-- **Ctrl+Shift+S dialog**: on success it takes you to the new or reopened document. Use it for every scan below unless the step says Scan Station.
-- **Scan Station**: on success it stays on the page with a green alert "<message> <link>" and refreshes Recent Scans. Click the link to open the document.
+- **Ctrl+Shift+S dialog**: on success it opens the new or reopened document in a new browser tab and leaves the page you were on as it was. Use it for every scan below unless the step says Scan Station.
+- **Scan Station**: on success it opens the document in a new browser tab. The station itself stays open, with a green alert "<message> <link>", and refreshes Recent Scans.
+- If the browser blocks the new tab, an orange alert says so and has the link. Allow pop-ups for the site once, and later scans open by themselves.
 - Refusals from the app (wrong status, voided code, guardrails) show in a message dialog, and on Scan Station also in the red box under the input.
 - Failure rows in **Scan Log** are written by a background job, so they appear only while workers are running.
 

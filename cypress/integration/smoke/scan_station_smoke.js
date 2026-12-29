@@ -18,6 +18,10 @@ context("ASN scan station", () => {
 	beforeEach(() => {
 		// Cypress test isolation clears the session between tests.
 		cy.login();
+		// Cypress drives one tab: record what the page asks to open instead of opening it.
+		cy.on("window:before:load", (win) => {
+			win.open = cy.stub().as("openTab").returns({});
+		});
 	});
 
 	it("renders scan input and rejects URLs without code query parameter", () => {
@@ -29,7 +33,7 @@ context("ASN scan station", () => {
 		cy.get(".scan-error").should("contain", "missing the code query parameter");
 	});
 
-	it("successful scan stays on the station and links to the created document", () => {
+	it("successful scan stays on the station and opens the created document in a new tab", () => {
 		cy.visit(route("scan-station"));
 		cy.get(".scan-input", { timeout: 20000 }).should("be.visible");
 		cy.get(".scan-input").clear();
@@ -43,6 +47,10 @@ context("ASN scan station", () => {
 			.should("be.visible")
 			.and("have.attr", "href")
 			.and("include", "/purchase-receipt/");
+		cy.get("@openTab").should(
+			"have.been.calledOnceWith",
+			Cypress.sinon.match("/purchase-receipt/")
+		);
 		cy.get(".scan-input").should("be.focused");
 		// Gate Pass Mode is off: the receipt is a Material receipt, not the site's "Job" default.
 		cy.contains(/Purchase Receipt .* created from ASN/)
@@ -64,7 +72,25 @@ context("ASN scan station", () => {
 		cy.contains(/Existing .*Purchase Receipt/, { timeout: 20000 })
 			.find('a[href*="/purchase-receipt/"]')
 			.should("be.visible");
+		cy.get("@openTab").should(
+			"have.been.calledOnceWith",
+			Cypress.sinon.match("/purchase-receipt/")
+		);
 		cy.get(".scan-error").should("not.be.visible");
+	});
+
+	it("says so and keeps the link when the browser blocks the new tab", () => {
+		cy.visit(route("scan-station"));
+		cy.get(".scan-input", { timeout: 20000 }).should("be.visible");
+		cy.window().then((win) => {
+			win.open = () => null;
+		});
+		cy.get(".scan-input").clear();
+		cy.get(".scan-input").type(seededData.scan_code);
+		cy.contains(/browser blocked the new tab/, { timeout: 20000 })
+			.find('a[href*="/purchase-receipt/"]')
+			.should("be.visible")
+			.and("have.attr", "target", "_blank");
 	});
 
 	it("two simultaneous scans of one fresh code both succeed and make one draft receipt", () => {

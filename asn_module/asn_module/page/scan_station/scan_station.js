@@ -61,21 +61,7 @@ frappe.pages["scan-station"].on_page_load = function (wrapper) {
 				$input.val("").prop("disabled", false).focus();
 
 				if (r.message && r.message.success) {
-					const doc_link = r.message.url
-						? ` <a href="${frappe.utils.escape_html(
-								r.message.url
-						  )}">${frappe.utils.escape_html(r.message.name || r.message.url)}</a>`
-						: "";
-					frappe.show_alert(
-						{
-							message:
-								frappe.utils.escape_html(
-									r.message.message || __("Document created")
-								) + doc_link,
-							indicator: "green",
-						},
-						5
-					);
+					asn_module.open_scanned_document(r.message);
 					// Stay on the station; refresh history so the new scan shows up.
 					load_scan_history();
 				}

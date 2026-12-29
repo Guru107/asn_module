@@ -40,6 +40,28 @@ asn_module.parse_scan_input = function (value, copy) {
 	return { code: input.replace(/\s/g, "") };
 };
 
+// Opens the document a scan returned in a new tab. The browser can block a tab opened after a
+// server reply, so the alert always carries the link and says when that happened.
+asn_module.open_scanned_document = function ({ url, name, message }) {
+	const opened = window.open(url, "_blank");
+	const text = [message || __("Document created")];
+	if (!opened) {
+		text.push(
+			__("Your browser blocked the new tab. Allow pop-ups for this site, or use the link:")
+		);
+	}
+	const link = `<a href="${frappe.utils.escape_html(
+		url
+	)}" target="_blank">${frappe.utils.escape_html(name || url)}</a>`;
+	frappe.show_alert(
+		{
+			message: `${frappe.utils.escape_html(text.join(" "))} ${link}`,
+			indicator: opened ? "green" : "orange",
+		},
+		opened ? 5 : 15
+	);
+};
+
 asn_module.load_scan_code_length = function (apply_length) {
 	frappe.call({
 		type: "GET",
