@@ -165,11 +165,13 @@ frappe.pages["scan-station"].on_page_load = function (wrapper) {
 			let indicator = log.result === "Success" ? "green" : "red";
 			const opens_document =
 				log.result === "Success" && log.result_doctype && log.result_name;
-			// A failed scan has no result; name the document that was scanned.
+			// A failed scan has no result: name the document that was scanned. An unknown code has none
+			// either, and dispatch logs the user in its place.
+			const has_document = opens_document || log.source_doctype !== "User";
 			const doctype = opens_document ? log.result_doctype : log.source_doctype;
 			const docname = opens_document ? log.result_name : log.source_name;
 			const document_line =
-				doctype && docname
+				has_document && doctype && docname
 					? `<div>${frappe.utils.escape_html(`${__(doctype)} ${docname}`)}</div>`
 					: "";
 			const details = `
@@ -204,6 +206,9 @@ frappe.pages["scan-station"].on_page_load = function (wrapper) {
 
 	// Back from a document's tab, focus is on the link that opened it and the next scan would miss the input.
 	$(window).on("focus", () => {
-		if ($input.is(":visible")) $input.focus();
+		// Not from under an open dialog: its text would land in the station and be scanned.
+		if ($input.is(":visible") && !(window.cur_dialog && window.cur_dialog.display)) {
+			$input.focus();
+		}
 	});
 };

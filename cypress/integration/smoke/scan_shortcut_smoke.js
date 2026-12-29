@@ -48,7 +48,8 @@ context("Global scan shortcut", () => {
 				cy.window().then((win) => {
 					win.open = () => null;
 				});
-				cy.get(".modal.show").should("not.exist");
+				// Bootstrap ignores show() until the fade-out ends, which is when this class goes.
+				cy.get("body").should("not.have.class", "modal-open");
 				cy.get("body").trigger("keydown", { keyCode: 83, ctrlKey: true, shiftKey: true });
 				cy.get('.modal.show input[data-fieldname="scan_input"]', { timeout: 10000 })
 					.should("be.focused")

@@ -90,7 +90,16 @@ context("ASN scan station", () => {
 						source_name: "ASN-<b>1</b>",
 						error_message: "Not allowed",
 					},
-					{ ...log, name: "SCAN-2", result: "Failure", error_message: "Unknown code" },
+					// What dispatch logs for a code it does not know.
+					{
+						...log,
+						name: "SCAN-2",
+						action: "unknown",
+						result: "Failure",
+						source_doctype: "User",
+						source_name: "Administrator",
+						error_message: "Unknown code",
+					},
 				],
 			});
 		});
@@ -99,15 +108,21 @@ context("ASN scan station", () => {
 			.should("have.length", 2)
 			.and("not.have.attr", "href");
 		cy.get(".scan-history-list").should("contain", "ASN ASN-<b>1</b>");
-		cy.get(".scan-history-list").should("not.contain", "undefined");
+		cy.get(".scan-history-list").should("not.contain", "Administrator");
 	});
 
-	it("takes the focus back when the user returns to the station's tab", () => {
+	it("takes the focus back when the user returns to the station's tab, but not from a dialog", () => {
 		cy.visit(route("scan-station"));
-		cy.get(".scan-history-list a.list-group-item", { timeout: 20000 }).first().focus();
-		cy.get(".scan-input").should("not.be.focused");
+		cy.get(".scan-input", { timeout: 20000 }).should("be.focused").blur();
 		cy.window().trigger("focus");
 		cy.get(".scan-input").should("be.focused");
+
+		cy.get("body").trigger("keydown", { keyCode: 83, ctrlKey: true, shiftKey: true });
+		cy.get('.modal.show input[data-fieldname="scan_input"]', { timeout: 10000 }).should(
+			"be.focused"
+		);
+		cy.window().trigger("focus");
+		cy.get('.modal.show input[data-fieldname="scan_input"]').should("be.focused");
 	});
 
 	it("two simultaneous scans of one fresh code both succeed and make one draft receipt", () => {

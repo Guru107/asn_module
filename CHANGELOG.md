@@ -21,7 +21,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - An ASN with two lines on one Purchase Order line is refused unless their batch numbers differ. An existing draft with such lines must be fixed before it can be saved or submitted.
 - An ASN line with a batch is refused on every save when its item is not tracked by batch, or when it is on a Subcontracting Order.
 - Scanning a code opens the document that already exists for it. A Received or Closed ASN opens its submitted receipt, and a code whose document was cancelled opens the one that replaced it. These scans were refused before. A partly invoiced receipt still gets an invoice for the rest.
-- Recent Scans on the Scan Station shows the document's type and name for each scan, and opens the document in a new browser tab. The station stays open and ready for the next scan. A failed scan names the scanned document and is no longer a link.
+- Recent Scans on the Scan Station shows the document's type and name for each scan, and opens the document in a new browser tab. The station stays open and ready for the next scan. A failed scan names the scanned document, if the code is known, and is no longer a link.
 - A scan in the Ctrl+Shift+S dialog opens its document in a new browser tab instead of replacing the current page. If the browser blocks the tab, a message says so and has the link: allow pop-ups for the site on scanning computers.
 
 ### Fixed
