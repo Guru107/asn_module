@@ -65,7 +65,10 @@ asn_module.ScanDialog = class ScanDialog {
 			callback: (r) => {
 				this.is_processing = false;
 				if (r.message && r.message.success) {
-					asn_module.open_scanned_document(r.message);
+					// The browser can block a tab opened after a server reply,
+					// so the alert says when that happened.
+					const opened = window.open(r.message.url, "_blank");
+					asn_module.show_scan_result(r.message, !opened);
 				}
 			},
 			error: () => {

@@ -60,12 +60,6 @@ asn_module.show_scan_result = function ({ url, name, message }, tab_blocked = fa
 	);
 };
 
-// The browser can block a tab opened after a server reply, so the alert says when that happened.
-asn_module.open_scanned_document = function (result) {
-	const opened = window.open(result.url, "_blank");
-	asn_module.show_scan_result(result, !opened);
-};
-
 asn_module.load_scan_code_length = function (apply_length) {
 	frappe.call({
 		type: "GET",
