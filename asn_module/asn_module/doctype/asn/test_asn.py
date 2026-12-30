@@ -623,7 +623,7 @@ class TestASN(IntegrationTestCase):
 		apply_purchase_order_site_requirements(po, tax_description="_Test ASN Invoice Amount")
 		# Its own accounts: a site's GST accounts carry their own validation and item tax templates.
 		parent = frappe.db.get_value(
-			"Account", {"company": po.company, "is_group": 0, "account_type": "Tax"}, "parent_account"
+			"Account", {"company": po.company, "is_group": 1, "root_type": "Liability"}, "name"
 		)
 		accounts = []
 		for number in range(len(taxes) + 1):
