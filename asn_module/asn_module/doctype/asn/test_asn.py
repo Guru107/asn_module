@@ -644,9 +644,8 @@ class TestASN(IntegrationTestCase):
 		return po, accounts
 
 	def _invoice_amount(self, po, qty, rate=100):
-		return get_invoice_amount(
-			po.name, json.dumps([{"purchase_order_item": po.items[0].name, "qty": qty, "rate": rate}])
-		)
+		rows = [{"purchase_order_item": po.items[0].name, "qty": qty, "rate": rate}]
+		return get_invoice_amount(po.name, json.dumps(rows))["amount"]
 
 	def test_invoice_amount_taxes_the_shipped_qty_at_the_row_rate(self):
 		po, _accounts = self._order_with_taxes({"rate": 9}, {"rate": 9})
@@ -689,6 +688,17 @@ class TestASN(IntegrationTestCase):
 		po, _accounts = self._order_with_taxes({"rate": 9})
 		with self.set_user("Guest"), self.assertRaises(frappe.PermissionError):
 			self._invoice_amount(po, 4)
+
+	def test_validate_takes_the_currency_of_the_order(self):
+		po = create_purchase_order(qty=2, rate=100)
+		po.db_set("currency", "USD")
+		asn = make_test_asn(purchase_order=po, qty=2)
+		asn.validate()
+		self.assertEqual(asn.currency, "USD")
+		self.assertIn("$", asn.get_formatted("supplier_invoice_amount"))
+		self.assertIn("$", asn.items[0].get_formatted("rate", asn))
+		rows = [{"purchase_order_item": po.items[0].name, "qty": 2, "rate": 100}]
+		self.assertEqual(get_invoice_amount(po.name, rows)["currency"], "USD")
 
 	def test_validate_leaves_a_blank_supplier_invoice_amount(self):
 		po = create_purchase_order(qty=2, rate=100)

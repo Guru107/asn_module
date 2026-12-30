@@ -38,7 +38,17 @@ frappe.ui.form.on("ASN", {
 			frm.__last_supplier_doc = frm.doc.name;
 			frm.__last_supplier = frm.doc.supplier;
 			frm.__order_lines = {};
+			frm.__invoice_amount_request = null;
+			const { supplier_invoice_amount: amount, items } = frm.doc;
+			const calculated = !user_enters_amount(frm.doc);
+			frm.__prefilled_invoice_amount = calculated ? amount : 0;
+			// A portal or CSV draft may have no amount: show it before the user can submit it.
+			const is_draft = frm.doc.docstatus === 0 && !frm.is_new();
+			if (is_draft && calculated && !flt(amount) && items?.length && frm.has_perm("write")) {
+				prefill_invoice_amount(frm);
+			}
 		}
+		lock_invoice_amount(frm);
 		// Load ahead: the item dropdown's query cannot wait for the server.
 		if (frm.doc.docstatus === 0) {
 			(frm.doc.items || []).forEach((row) => {
@@ -50,13 +60,14 @@ frappe.ui.form.on("ASN", {
 		}
 	},
 
-	validate(frm) {
-		// A portal or CSV draft may have no amount, and the user cannot type one.
-		if (!flt(frm.doc.supplier_invoice_amount)) {
+	async validate(frm) {
+		if (!flt(frm.doc.supplier_invoice_amount) || user_enters_amount(frm.doc)) {
 			prefill_invoice_amount(frm);
 		}
-		// Save waits for the amount of the last edit.
-		return frm.__invoice_amount_request;
+		// Save waits for the amount of the last edit, and stops when it could not be calculated.
+		if ((await frm.__invoice_amount_request) === false) {
+			frappe.validated = false;
+		}
 	},
 
 	supplier(frm) {
@@ -150,15 +161,38 @@ function change_order(frm, cdt, cdn, order_field) {
 	prefill_invoice_amount(frm);
 }
 
-// Fills Supplier Invoice Amount, which is read-only, from the rows.
-// On a Job ASN the user types it: a Subcontracting Order has no taxes.
+// Supplier Invoice Amount is calculated from the rows, except where there is nothing to calculate it from:
+// a Subcontracting Order, which has no taxes, and Purchase Order lines without a rate.
+function user_enters_amount(doc) {
+	const rows = doc.items || [];
+	const lines = rows.filter((row) => row.purchase_order_item);
+	return (
+		rows.some((row) => row.subcontracting_order) ||
+		(lines.length > 0 && lines.every((row) => !flt(row.rate)))
+	);
+}
+
+function lock_invoice_amount(frm) {
+	frm.set_df_property(
+		"supplier_invoice_amount",
+		"read_only",
+		user_enters_amount(frm.doc) ? 0 : 1
+	);
+}
+
 function prefill_invoice_amount(frm) {
-	const is_typed = () => {
+	lock_invoice_amount(frm);
+	const keeps_typed_amount = () => {
 		const amount = flt(frm.doc.supplier_invoice_amount);
-		const is_job = (frm.doc.items || []).some((row) => row.subcontracting_order);
-		return is_job && amount && amount !== frm.__prefilled_invoice_amount;
+		const change = amount - flt(frm.__prefilled_invoice_amount);
+		return (
+			user_enters_amount(frm.doc) &&
+			amount &&
+			flt(change, precision("supplier_invoice_amount", frm.doc))
+		);
 	};
-	if (is_typed()) {
+	if (keeps_typed_amount()) {
+		frm.__invoice_amount_request = null;
 		return;
 	}
 	const name = frm.doc.name;
@@ -167,7 +201,7 @@ function prefill_invoice_amount(frm) {
 	const request = new Promise((resolve) => {
 		// An ASN has one order; the save refuses more.
 		if (orders.size !== 1) {
-			resolve(0);
+			resolve({});
 			return;
 		}
 		frappe.call({
@@ -180,17 +214,27 @@ function prefill_invoice_amount(frm) {
 					rate,
 				})),
 			},
-			callback: (r) => resolve(flt(r.message)),
-			// Frappe shows the error; a blank amount is better than one for other rows.
-			error: () => resolve(0),
+			callback: (r) => resolve(r.message || {}),
+			error() {
+				frappe.msgprint(
+					__("Could not calculate the Supplier Invoice Amount. Save to try again.")
+				);
+				// A blank amount is better than one for other rows.
+				resolve({ failed: true });
+			},
 		});
-	}).then((amount) => {
+	}).then(async ({ amount, currency, failed }) => {
 		// Only the last edit counts, and only while its ASN is open and the user has typed nothing.
-		if (frm.__invoice_amount_request !== request || frm.doc.name !== name || is_typed()) {
+		if (
+			frm.__invoice_amount_request !== request ||
+			frm.doc.name !== name ||
+			keeps_typed_amount()
+		) {
 			return;
 		}
-		frm.__prefilled_invoice_amount = amount;
-		return frm.set_value("supplier_invoice_amount", amount);
+		frm.__prefilled_invoice_amount = flt(amount);
+		await frm.set_value({ currency: currency || "", supplier_invoice_amount: flt(amount) });
+		return !failed;
 	});
 	frm.__invoice_amount_request = request;
 }
@@ -264,6 +308,8 @@ async function pick_item(frm, cdt, cdn) {
 
 frappe.ui.form.on("ASN Item", {
 	items_remove: prefill_invoice_amount,
+	// "Delete all rows" fires only this one.
+	items_delete: prefill_invoice_amount,
 
 	items_add(frm, cdt, cdn) {
 		const row = locals[cdt][cdn];

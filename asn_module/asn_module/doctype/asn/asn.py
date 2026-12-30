@@ -51,6 +51,7 @@ class ASN(WebsiteGenerator):
 
 	def validate(self):
 		self._validate_one_order()
+		self._set_currency()
 		validate_uom_is_integer(self, "uom", "qty", "ASN Item")
 		if cint(self.docstatus) == 1:
 			self._validate_items_present()
@@ -236,6 +237,16 @@ class ASN(WebsiteGenerator):
 			).format(self.name, linked),
 			frappe.LinkExistsError,
 		)
+
+	def _set_currency(self):
+		"""The rates and the invoice amount are in the currency of the order."""
+		row = self.items[0] if self.items else frappe._dict()
+		purchase_order = row.purchase_order
+		if row.subcontracting_order:
+			purchase_order = frappe.db.get_value(
+				"Subcontracting Order", row.subcontracting_order, "purchase_order"
+			)
+		self.currency = purchase_order and frappe.db.get_value("Purchase Order", purchase_order, "currency")
 
 	def _validate_one_order(self):
 		"""A line is one Purchase Order line or one Subcontracting Order line.
@@ -895,8 +906,9 @@ def get_purchase_order_items(purchase_order: str, asn_name: str | None = None) -
 
 # POST although it only reads: a long ASN's rows do not fit in a URL.
 @frappe.whitelist(methods=["POST"])
-def get_invoice_amount(purchase_order: str, rows: str | list) -> float:
-	"""What the supplier would invoice for these ASN rows, with the Purchase Order's taxes and discount.
+def get_invoice_amount(purchase_order: str, rows: str | list) -> dict:
+	"""``amount`` the supplier would invoice for these ASN rows, with the Purchase Order's taxes and
+	discount, and its ``currency``.
 
 	ERPNext totals an unsaved copy of the order that holds only the shipped rows. Each row has a
 	``purchase_order_item``, ``qty`` and ``rate``.
@@ -907,10 +919,10 @@ def get_invoice_amount(purchase_order: str, rows: str | list) -> float:
 
 	order.set("items", [])
 	for row in frappe.parse_json(rows):
-		line = order_lines.get(row.get("purchase_order_item"))
-		if not line or flt(row.get("qty")) <= 0:
+		order_line = order_lines.get(row.get("purchase_order_item"))
+		if not order_line or flt(row.get("qty")) <= 0:
 			continue
-		line = order.append("items", line | {"qty": flt(row.get("qty")), "rate": flt(row.get("rate"))})
+		line = order.append("items", order_line | {"qty": flt(row.get("qty")), "rate": flt(row.get("rate"))})
 		# The rate is already net of these; ERPNext would derive it from them again.
 		line.update(
 			{
@@ -923,7 +935,7 @@ def get_invoice_amount(purchase_order: str, rows: str | list) -> float:
 			}
 		)
 	if not order.items:
-		return 0.0
+		return {"amount": 0.0, "currency": order.currency}
 
 	# Flat amounts are for the whole order: charge only the shipped share of them.
 	shipped_total = sum(line.qty * line.rate for line in order.items)
@@ -938,7 +950,7 @@ def get_invoice_amount(purchase_order: str, rows: str | list) -> float:
 	order.shipping_rule = None
 
 	calculate_taxes_and_totals(order)
-	return flt(order.grand_total)
+	return {"amount": flt(order.grand_total), "currency": order.currency}
 
 
 def remaining_qty_by_subcontracting_order_item(

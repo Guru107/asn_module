@@ -11,7 +11,7 @@ A supplier's declaration of goods dispatched against one Purchase Order or one S
 _Avoid_: Advance Ship Notice, shipping notice, dispatch note, notice
 
 **Draft ASN**:
-An ASN not yet submitted, waiting for review. It may lack what only the supplier's invoice or the vehicle can tell, such as the invoice amount or vehicle number. It already holds its supplier invoice number and reduces Remaining Qty, but it has no Scan Code and is not In Transit.
+An ASN not yet submitted, waiting for review. It may lack what the supplier has yet to give, such as the vehicle number or, on a draft from the supplier portal or a CSV file, the invoice amount. The ASN form calculates that amount from the Purchase Order. It already holds its supplier invoice number and reduces Remaining Qty, but it has no Scan Code and is not In Transit.
 _Avoid_: pending ASN, incomplete ASN, unsubmitted notice
 
 **Material ASN**:
