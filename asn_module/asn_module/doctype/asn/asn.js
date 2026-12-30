@@ -51,6 +51,10 @@ frappe.ui.form.on("ASN", {
 	},
 
 	validate(frm) {
+		// A portal or CSV draft may have no amount, and the user cannot type one.
+		if (!flt(frm.doc.supplier_invoice_amount)) {
+			prefill_invoice_amount(frm);
+		}
 		// Save waits for the amount of the last edit.
 		return frm.__invoice_amount_request;
 	},
@@ -146,12 +150,13 @@ function change_order(frm, cdt, cdn, order_field) {
 	prefill_invoice_amount(frm);
 }
 
-// Fills Supplier Invoice Amount from the rows. An amount the user typed is kept.
-// A Job ASN is not filled: a Subcontracting Order has no taxes.
+// Fills Supplier Invoice Amount, which is read-only, from the rows.
+// On a Job ASN the user types it: a Subcontracting Order has no taxes.
 function prefill_invoice_amount(frm) {
 	const is_typed = () => {
 		const amount = flt(frm.doc.supplier_invoice_amount);
-		return amount && amount !== frm.__prefilled_invoice_amount;
+		const is_job = (frm.doc.items || []).some((row) => row.subcontracting_order);
+		return is_job && amount && amount !== frm.__prefilled_invoice_amount;
 	};
 	if (is_typed()) {
 		return;

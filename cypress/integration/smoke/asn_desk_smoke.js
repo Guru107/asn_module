@@ -32,6 +32,11 @@ context("ASN desk", () => {
 			const row = win.cur_frm.doc.items[index];
 			return win.frappe.model.set_value(row.doctype, row.name, fieldname, value);
 		});
+	const amount = () => cy.window().its("cur_frm.doc.supplier_invoice_amount");
+	const amount_access = () =>
+		cy.window().its("cur_frm.fields_dict.supplier_invoice_amount.disp_status");
+	const set_amount = (value) =>
+		cy.window().then((win) => win.cur_frm.set_value("supplier_invoice_amount", value));
 	const line = (index) => cy.window().its(`cur_frm.doc.items.${index}`);
 	const add_line = () =>
 		cy.window().then((win) => {
@@ -102,6 +107,13 @@ context("ASN desk", () => {
 			uom: "Nos",
 			order_row: 1,
 		});
+
+		// Nothing fills the amount of a Job ASN, so the user types it.
+		amount_access().should("eq", "Write");
+		set_amount(500);
+		set_line(0, "qty", 3);
+		cy.window().then((win) => win.cur_frm.__invoice_amount_request);
+		amount().should("eq", 500);
 	});
 
 	it("adds no lines for a picked order and fills the order line of each picked item", () => {
@@ -175,8 +187,7 @@ context("ASN desk", () => {
 		);
 	});
 
-	it("prefills the invoice amount until the user types one", () => {
-		const amount = () => cy.window().its("cur_frm.doc.supplier_invoice_amount");
+	it("keeps the read-only invoice amount in step with the lines", () => {
 		cy.seed_context("asn_module.utils.cypress_helpers.seed_po_idx_order_context").then(
 			(ctx) => {
 				cy.intercept("POST", "/api/method/*.get_invoice_amount*", (req) =>
@@ -189,11 +200,17 @@ context("ASN desk", () => {
 				set_line(0, "qty", 4);
 				amount().should("eq", 2000);
 
-				cy.window().then((win) => win.cur_frm.set_value("supplier_invoice_amount", 1234));
+				amount_access().should("eq", "Read");
+
+				// A reopened draft holds an amount this form did not fill.
+				set_amount(1234);
 				set_line(0, "qty", 3);
-				line(0).should("include", { qty: 3 });
-				amount().should("eq", 1234);
-				cy.get("@invoice_amount.all").should("have.length", 2);
+				amount().should("eq", 1500);
+
+				// A portal draft may have no amount: saving it fills one.
+				set_amount(0);
+				cy.window().then((win) => win.cur_frm.script_manager.trigger("validate"));
+				amount().should("eq", 1500);
 			}
 		);
 	});
