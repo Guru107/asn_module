@@ -8,6 +8,7 @@ import frappe
 from frappe.utils import add_days, flt, nowdate, today
 
 from asn_module.asn_module.doctype.asn.asn import (
+	get_invoice_amount,
 	get_purchase_order_items,
 	get_subcontracting_order_items,
 )
@@ -25,6 +26,7 @@ from asn_module.tests.financial_year_dates import get_fiscal_year_test_dates
 from asn_module.utils.test_setup import (
 	TEST_COMPANY_NAME,
 	apply_item_site_requirements,
+	apply_purchase_order_site_requirements,
 	apply_receipt_site_requirements,
 	before_tests,
 	build_purchase_order_with_mandatory_fields,
@@ -345,8 +347,6 @@ def create_purchase_order(**kwargs):
 	po.set_missing_values()
 
 	if not kwargs.get("do_not_save"):
-		from asn_module.utils.test_setup import apply_purchase_order_site_requirements
-
 		apply_purchase_order_site_requirements(po, tax_description="_Test ASN Purchase Order Tax")
 		po.insert(ignore_permissions=True)
 		if not kwargs.get("do_not_submit"):
@@ -616,6 +616,79 @@ class TestASN(IntegrationTestCase):
 		with self.assertRaises(frappe.ValidationError) as raised:
 			asn.insert(ignore_permissions=True)
 		self.assertIn("Shipped qty 5.0 exceeds remaining PO qty 4.0", str(raised.exception))
+
+	def _order_with_taxes(self, *taxes, **fields):
+		"""10 x 100 on a draft order. Each tax is a dict over an "On Net Total" row on its own account."""
+		po = create_purchase_order(qty=10, rate=100, do_not_save=True)
+		apply_purchase_order_site_requirements(po, tax_description="_Test ASN Invoice Amount")
+		# Its own accounts: a site's GST accounts carry their own validation and item tax templates.
+		parent = frappe.db.get_value(
+			"Account", {"company": po.company, "is_group": 0, "account_type": "Tax"}, "parent_account"
+		)
+		accounts = []
+		for number in range(len(taxes) + 1):
+			account = {"account_name": f"_Test ASN Tax {number}", "company": po.company}
+			# Rolled back per class, so an earlier test may have made it.
+			if not (name := frappe.db.exists("Account", account)):
+				doc = frappe.get_doc(
+					{"doctype": "Account", "parent_account": parent, "account_type": "Tax", **account}
+				)
+				name = doc.insert(ignore_permissions=True).name
+			accounts.append(name)
+		po.set("taxes", [])
+		for account, tax in zip(accounts, taxes, strict=False):
+			row = {"category": "Total", "add_deduct_tax": "Add", "charge_type": "On Net Total"}
+			po.append("taxes", row | {"account_head": account, "description": account} | tax)
+		po.update({"disable_rounded_total": 1, **fields})
+		po.insert(ignore_permissions=True)
+		return po, accounts
+
+	def _invoice_amount(self, po, qty, rate=100):
+		return get_invoice_amount(
+			po.name, json.dumps([{"purchase_order_item": po.items[0].name, "qty": qty, "rate": rate}])
+		)
+
+	def test_invoice_amount_taxes_the_shipped_qty_at_the_row_rate(self):
+		po, _accounts = self._order_with_taxes({"rate": 9}, {"rate": 9})
+		self.assertEqual(self._invoice_amount(po, 4), 472)
+		self.assertEqual(self._invoice_amount(po, 4, rate=50), 236)
+		self.assertEqual(self._invoice_amount(po, 0), 0)
+
+	def test_invoice_amount_ignores_item_tax_accounts_the_order_does_not_charge(self):
+		po, accounts = self._order_with_taxes({"rate": 9}, {"rate": 9})
+		# An item tax template lists every account, IGST too. The removed prefill added them all up.
+		rates = {accounts[0]: 9, accounts[1]: 9, accounts[2]: 18}
+		po.items[0].db_set("item_tax_rate", json.dumps(rates))
+		self.assertEqual(self._invoice_amount(po, 4), 472)
+
+	def test_invoice_amount_takes_the_shipped_share_of_flat_amounts(self):
+		po, _accounts = self._order_with_taxes(
+			{"charge_type": "Actual", "tax_amount": 50}, apply_discount_on="Net Total", discount_amount=100
+		)
+		# 400 less 40 discount, plus 20 freight.
+		self.assertEqual(self._invoice_amount(po, 4), 380)
+
+	def test_invoice_amount_does_not_apply_the_shipping_rule_again(self):
+		po, accounts = self._order_with_taxes({"charge_type": "Actual", "tax_amount": 50})
+		rule = frappe.get_doc(
+			{
+				"doctype": "Shipping Rule",
+				"label": "_Test ASN Freight",
+				"shipping_rule_type": "Buying",
+				"company": po.company,
+				"account": accounts[0],
+				"cost_center": frappe.get_cached_value("Company", po.company, "cost_center"),
+				"calculate_based_on": "Fixed",
+				"shipping_amount": 50,
+			}
+		).insert(ignore_permissions=True)
+		po.db_set("shipping_rule", rule.name)
+		self.assertEqual(self._invoice_amount(po, 4), 420)
+
+	def test_invoice_amount_needs_read_access_to_the_order(self):
+		po, _accounts = self._order_with_taxes({"rate": 9})
+		with self.set_user("Guest"), self.assertRaises(frappe.PermissionError):
+			self._invoice_amount(po, 4)
 
 	def test_validate_leaves_a_blank_supplier_invoice_amount(self):
 		po = create_purchase_order(qty=2, rate=100)

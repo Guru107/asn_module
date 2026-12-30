@@ -3,6 +3,7 @@ from dataclasses import dataclass
 from typing import Any
 
 import frappe
+from erpnext.controllers.taxes_and_totals import calculate_taxes_and_totals
 from erpnext.utilities.transaction_base import validate_uom_is_integer
 from frappe import _
 from frappe.model.document import Document
@@ -890,6 +891,54 @@ def get_purchase_order_items(purchase_order: str, asn_name: str | None = None) -
 		)
 
 	return result
+
+
+# POST although it only reads: a long ASN's rows do not fit in a URL.
+@frappe.whitelist(methods=["POST"])
+def get_invoice_amount(purchase_order: str, rows: str | list) -> float:
+	"""What the supplier would invoice for these ASN rows, with the Purchase Order's taxes and discount.
+
+	ERPNext totals an unsaved copy of the order that holds only the shipped rows. Each row has a
+	``purchase_order_item``, ``qty`` and ``rate``.
+	"""
+	order = _get_accessible_purchase_order(purchase_order)
+	order_lines = {line.name: line.as_dict() for line in order.items}
+	ordered_total = flt(order.total)
+
+	order.set("items", [])
+	for row in frappe.parse_json(rows):
+		line = order_lines.get(row.get("purchase_order_item"))
+		if not line or flt(row.get("qty")) <= 0:
+			continue
+		line = order.append("items", line | {"qty": flt(row.get("qty")), "rate": flt(row.get("rate"))})
+		# The rate is already net of these; ERPNext would derive it from them again.
+		line.update(
+			{
+				"price_list_rate": 0,
+				"discount_percentage": 0,
+				"discount_amount": 0,
+				"margin_type": "",
+				"margin_rate_or_amount": 0,
+				"pricing_rules": "",
+			}
+		)
+	if not order.items:
+		return 0.0
+
+	# Flat amounts are for the whole order: charge only the shipped share of them.
+	shipped_total = sum(line.qty * line.rate for line in order.items)
+	share = shipped_total / ordered_total if ordered_total else 1
+	if not order.additional_discount_percentage:
+		order.discount_amount = flt(order.discount_amount) * share
+	for tax in order.taxes:
+		if tax.charge_type == "Actual":
+			# Tax withheld lowers what is paid, not what the supplier invoices.
+			tax.tax_amount = 0 if tax.is_tax_withholding_account else flt(tax.tax_amount) * share
+	# Its charge is already in the taxes; ERPNext would apply the rule again and charge it in full.
+	order.shipping_rule = None
+
+	calculate_taxes_and_totals(order)
+	return flt(order.grand_total)
 
 
 def remaining_qty_by_subcontracting_order_item(

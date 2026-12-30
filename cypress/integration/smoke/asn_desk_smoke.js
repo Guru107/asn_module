@@ -6,6 +6,8 @@ const route = (path) => {
 context("ASN desk", () => {
 	beforeEach(() => {
 		cy.login();
+		// Most tests use orders that do not exist, and the server refuses to total those.
+		cy.intercept("POST", "/api/method/*.get_invoice_amount*", { message: 0 });
 	});
 
 	it("opens ASN list without console errors", () => {
@@ -169,6 +171,29 @@ context("ASN desk", () => {
 					order_row: null,
 				});
 				cy.window().its("cur_frm.doc.items.length").should("eq", 3);
+			}
+		);
+	});
+
+	it("prefills the invoice amount until the user types one", () => {
+		const amount = () => cy.window().its("cur_frm.doc.supplier_invoice_amount");
+		cy.seed_context("asn_module.utils.cypress_helpers.seed_po_idx_order_context").then(
+			(ctx) => {
+				cy.intercept("POST", "/api/method/*.get_invoice_amount*", (req) =>
+					req.continue()
+				).as("invoice_amount");
+				open_new_asn();
+				set_line(0, "purchase_order", ctx.purchase_order);
+				set_line(0, "item_code", ctx.item_codes[2]);
+				amount().should("eq", 2500);
+				set_line(0, "qty", 4);
+				amount().should("eq", 2000);
+
+				cy.window().then((win) => win.cur_frm.set_value("supplier_invoice_amount", 1234));
+				set_line(0, "qty", 3);
+				line(0).should("include", { qty: 3 });
+				amount().should("eq", 1234);
+				cy.get("@invoice_amount.all").should("have.length", 2);
 			}
 		);
 	});

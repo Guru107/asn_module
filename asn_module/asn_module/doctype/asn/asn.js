@@ -50,6 +50,11 @@ frappe.ui.form.on("ASN", {
 		}
 	},
 
+	validate(frm) {
+		// Save waits for the amount of the last edit.
+		return frm.__invoice_amount_request;
+	},
+
 	supplier(frm) {
 		if (frm.__restoring_supplier) {
 			return;
@@ -68,6 +73,7 @@ frappe.ui.form.on("ASN", {
 				frm.clear_table("items");
 				frm.refresh_field("items");
 				frm.__last_supplier = frm.doc.supplier;
+				prefill_invoice_amount(frm);
 			},
 			function () {
 				// Restoring fires this handler again; skip it so the prompt shows once.
@@ -137,6 +143,51 @@ function change_order(frm, cdt, cdn, order_field) {
 		order_lines(frm, order_field, row[order_field]);
 	}
 	frm.refresh_field("items");
+	prefill_invoice_amount(frm);
+}
+
+// Fills Supplier Invoice Amount from the rows. An amount the user typed is kept.
+// A Job ASN is not filled: a Subcontracting Order has no taxes.
+function prefill_invoice_amount(frm) {
+	const is_typed = () => {
+		const amount = flt(frm.doc.supplier_invoice_amount);
+		return amount && amount !== frm.__prefilled_invoice_amount;
+	};
+	if (is_typed()) {
+		return;
+	}
+	const name = frm.doc.name;
+	const rows = (frm.doc.items || []).filter((row) => row.purchase_order_item && row.qty > 0);
+	const orders = new Set(rows.map((row) => row.purchase_order));
+	const request = new Promise((resolve) => {
+		// An ASN has one order; the save refuses more.
+		if (orders.size !== 1) {
+			resolve(0);
+			return;
+		}
+		frappe.call({
+			method: "asn_module.asn_module.doctype.asn.asn.get_invoice_amount",
+			args: {
+				purchase_order: rows[0].purchase_order,
+				rows: rows.map(({ purchase_order_item, qty, rate }) => ({
+					purchase_order_item,
+					qty,
+					rate,
+				})),
+			},
+			callback: (r) => resolve(flt(r.message)),
+			// Frappe shows the error; a blank amount is better than one for other rows.
+			error: () => resolve(0),
+		});
+	}).then((amount) => {
+		// Only the last edit counts, and only while its ASN is open and the user has typed nothing.
+		if (frm.__invoice_amount_request !== request || frm.doc.name !== name || is_typed()) {
+			return;
+		}
+		frm.__prefilled_invoice_amount = amount;
+		return frm.set_value("supplier_invoice_amount", amount);
+	});
+	frm.__invoice_amount_request = request;
 }
 
 // Rows may share a Purchase Order line only by batch: the new row takes what the others leave of it.
@@ -201,12 +252,19 @@ async function pick_order_line(frm, cdt, cdn) {
 	frm.refresh_field("items");
 }
 
+async function pick_item(frm, cdt, cdn) {
+	await pick_order_line(frm, cdt, cdn);
+	prefill_invoice_amount(frm);
+}
+
 frappe.ui.form.on("ASN Item", {
+	items_remove: prefill_invoice_amount,
+
 	items_add(frm, cdt, cdn) {
 		const row = locals[cdt][cdn];
 		// Only a duplicated row arrives with an item: it must not share the original's order line.
 		if (row.item_code && order_field_of(row)) {
-			pick_order_line(frm, cdt, cdn);
+			pick_item(frm, cdt, cdn);
 			return;
 		}
 		const above = frm.doc.items[row.idx - 2];
@@ -227,11 +285,12 @@ frappe.ui.form.on("ASN Item", {
 		change_order(frm, cdt, cdn, "subcontracting_order");
 	},
 
-	item_code: pick_order_line,
+	item_code: pick_item,
 
 	qty(frm, cdt, cdn) {
 		const row = locals[cdt][cdn];
 		if (row.qty > 0) {
+			prefill_invoice_amount(frm);
 			return;
 		}
 
