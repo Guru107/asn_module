@@ -61,11 +61,12 @@ frappe.ui.form.on("ASN", {
 	},
 
 	async validate(frm) {
-		if (!flt(frm.doc.supplier_invoice_amount) || user_enters_amount(frm.doc)) {
+		if (!flt(frm.doc.supplier_invoice_amount)) {
 			prefill_invoice_amount(frm);
 		}
-		// Save waits for the amount of the last edit, and stops when it could not be calculated.
-		if ((await frm.__invoice_amount_request) === false) {
+		// Save waits for the amount of the last edit, and stops when that failed and left it blank.
+		const failed = (await frm.__invoice_amount_request) === false;
+		if (failed && !flt(frm.doc.supplier_invoice_amount)) {
 			frappe.validated = false;
 		}
 	},
@@ -180,19 +181,26 @@ function lock_invoice_amount(frm) {
 	);
 }
 
+async function set_invoice_amount(frm, amount, currency) {
+	const currency_changed = currency !== (frm.doc.currency || "");
+	frm.__prefilled_invoice_amount = amount;
+	await frm.set_value({ currency, supplier_invoice_amount: amount });
+	// The row rates are in this currency too.
+	if (currency_changed) {
+		frm.refresh_field("items");
+	}
+}
+
 function prefill_invoice_amount(frm) {
 	lock_invoice_amount(frm);
-	const keeps_typed_amount = () => {
+	if (user_enters_amount(frm.doc)) {
+		frm.__invoice_amount_request = null;
+		// Take back what was filled in for other rows, never what the user typed.
 		const amount = flt(frm.doc.supplier_invoice_amount);
 		const change = amount - flt(frm.__prefilled_invoice_amount);
-		return (
-			user_enters_amount(frm.doc) &&
-			amount &&
-			flt(change, precision("supplier_invoice_amount", frm.doc))
-		);
-	};
-	if (keeps_typed_amount()) {
-		frm.__invoice_amount_request = null;
+		if (!flt(change, precision("supplier_invoice_amount", frm.doc))) {
+			set_invoice_amount(frm, 0, "");
+		}
 		return;
 	}
 	const name = frm.doc.name;
@@ -224,16 +232,11 @@ function prefill_invoice_amount(frm) {
 			},
 		});
 	}).then(async ({ amount, currency, failed }) => {
-		// Only the last edit counts, and only while its ASN is open and the user has typed nothing.
-		if (
-			frm.__invoice_amount_request !== request ||
-			frm.doc.name !== name ||
-			keeps_typed_amount()
-		) {
+		// Only the last edit counts, and only while its ASN is open.
+		if (frm.__invoice_amount_request !== request || frm.doc.name !== name) {
 			return;
 		}
-		frm.__prefilled_invoice_amount = flt(amount);
-		await frm.set_value({ currency: currency || "", supplier_invoice_amount: flt(amount) });
+		await set_invoice_amount(frm, flt(amount), currency || "");
 		return !failed;
 	});
 	frm.__invoice_amount_request = request;

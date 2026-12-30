@@ -226,11 +226,17 @@ context("ASN desk", () => {
 		cy.intercept("GET", "/api/method/*.get_purchase_order_items*", {
 			message: [{ ...order_line("PO-1", 1, "FG-1", 10), rate: 0 }],
 		});
+		// The server may still total such an order, from a flat freight charge for one.
+		cy.intercept("POST", "/api/method/*.get_invoice_amount*", { message: { amount: 50 } });
 		open_new_asn();
 		set_line(0, "purchase_order", "PO-1");
 		amount_access().should("not.eq", "Write");
 		set_line(0, "item_code", "FG-1");
 		amount_access().should("eq", "Write");
+		cy.window().then((win) => win.cur_frm.__invoice_amount_request);
+		cy.window().should((win) => {
+			expect(win.cur_frm.doc.supplier_invoice_amount || 0).to.eq(0);
+		});
 		set_amount(25);
 		set_line(0, "qty", 4);
 		cy.window().then((win) => win.cur_frm.__invoice_amount_request);
@@ -242,7 +248,7 @@ context("ASN desk", () => {
 			message: [order_line("PO-1", 1, "FG-1", 10)],
 		});
 		cy.intercept("POST", "/api/method/*.get_invoice_amount*", {
-			message: { amount: 100 },
+			message: { amount: 100, currency: "USD" },
 		});
 		const validate = () =>
 			cy.window().then(async (win) => {
@@ -254,6 +260,7 @@ context("ASN desk", () => {
 		set_line(0, "purchase_order", "PO-1");
 		set_line(0, "item_code", "FG-1");
 		amount().should("eq", 100);
+		cy.get('.grid-row[data-idx="1"] [data-fieldname="rate"]').should("contain", "$");
 
 		cy.intercept("POST", "/api/method/*.get_invoice_amount*", {
 			statusCode: 500,
@@ -263,6 +270,13 @@ context("ASN desk", () => {
 		cy.contains(".modal.show", "Could not calculate the Supplier Invoice Amount");
 		amount().should("eq", 0);
 		validate().should("eq", false);
+
+		// Reloading the draft puts the saved amount back without calculating it.
+		cy.window().then((win) => {
+			win.cur_frm.doc.supplier_invoice_amount = 100;
+		});
+		validate().should("eq", true);
+		set_amount(0);
 
 		cy.intercept("POST", "/api/method/*.get_invoice_amount*", { message: { amount: 40 } });
 		validate().should("eq", true);
