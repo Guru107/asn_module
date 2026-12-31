@@ -668,6 +668,14 @@ class TestASN(IntegrationTestCase):
 		# 400 less 40 discount, plus 20 freight.
 		self.assertEqual(self._invoice_amount(po, 4), 380)
 
+	def test_invoice_amount_leaves_out_tax_withheld(self):
+		po, _accounts = self._order_with_taxes(
+			{"charge_type": "Actual", "tax_amount": 50, "add_deduct_tax": "Deduct"}
+		)
+		self.assertEqual(self._invoice_amount(po, 4), 380)
+		po.taxes[0].db_set("is_tax_withholding_account", 1)
+		self.assertEqual(self._invoice_amount(po, 4), 400)
+
 	def test_invoice_amount_does_not_apply_the_shipping_rule_again(self):
 		po, accounts = self._order_with_taxes({"charge_type": "Actual", "tax_amount": 50})
 		rule = frappe.get_doc(

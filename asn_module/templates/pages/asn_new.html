@@ -1647,16 +1647,19 @@
 	const amountInput = document.getElementById("supplier-invoice-amount");
 	const calculatedAmount = document.getElementById("calculated-amount");
 	let nothingToCalculate = false;
+	let untickedByUser = false;
 	// As on save: a Subcontracting Order, or rows without a rate, leave nothing to calculate from.
 	function syncInvoiceAmount() {
 		const rates = [...rowsRoot.querySelectorAll('[name="single_manual_rate"]')].map((input) => input.value);
 		const nothing =
 			Boolean(scoInput?.value.trim()) ||
 			(rates.length > 0 && rates.every((rate) => rate !== "" && Number(rate) === 0));
+		// A saved draft that is unticked although its rows have rates.
+		if (rates.length && !nothing && !nothingToCalculate && !calculatedAmount.checked) untickedByUser = true;
 		if ((nothing || rates.length) && nothing !== nothingToCalculate) {
 			nothingToCalculate = nothing;
 			if (nothing && calculatedAmount.checked) amountInput.value = "";
-			calculatedAmount.checked = !nothing;
+			calculatedAmount.checked = !nothing && !untickedByUser;
 		}
 		if (nothing) calculatedAmount.checked = false;
 		amountInput.readOnly = calculatedAmount.checked;
@@ -1664,7 +1667,10 @@
 	new MutationObserver(syncInvoiceAmount).observe(rowsRoot, { childList: true });
 	// On change, not input: a rate passes through 0 while it is typed.
 	rowsRoot.addEventListener("change", syncInvoiceAmount);
-	calculatedAmount.addEventListener("change", syncInvoiceAmount);
+	calculatedAmount.addEventListener("change", () => {
+		untickedByUser = !calculatedAmount.checked;
+		syncInvoiceAmount();
+	});
 
 	const draftForm = {{ (draft_form or none) | tojson }};
 	function setNamedInput(name, value) {

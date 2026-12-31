@@ -39,7 +39,7 @@ frappe.ui.form.on("ASN", {
 			frm.__last_supplier = frm.doc.supplier;
 			frm.__order_lines = {};
 			frm.__invoice_amount_request = null;
-			frm.__nothing_to_calculate = nothing_to_calculate(frm.doc);
+			frm.__unticked_itself = nothing_to_calculate(frm.doc);
 		}
 		// Load ahead: the item dropdown's query cannot wait for the server.
 		if (frm.doc.docstatus === 0) {
@@ -197,9 +197,9 @@ async function set_invoice_amount(frm, amount, currency) {
 // Shows the amount the server will save while Calculated Amount is ticked.
 function prefill_invoice_amount(frm) {
 	if (nothing_to_calculate(frm.doc)) {
-		frm.__nothing_to_calculate = true;
 		frm.__invoice_amount_request = null;
 		if (frm.doc.calculated_amount) {
+			frm.__unticked_itself = true;
 			// The amount was for other rows.
 			frm.set_value("calculated_amount", 0);
 			set_invoice_amount(frm, 0, frm.doc.currency || "");
@@ -208,8 +208,9 @@ function prefill_invoice_amount(frm) {
 	}
 	const name = frm.doc.name;
 	const rows = (frm.doc.items || []).filter((row) => row.purchase_order_item && row.qty > 0);
-	if (frm.__nothing_to_calculate && rows.length) {
-		frm.__nothing_to_calculate = false;
+	// A box the user unticked stays unticked.
+	if (frm.__unticked_itself && rows.length) {
+		frm.__unticked_itself = false;
 		if (!frm.doc.calculated_amount) {
 			// Its handler comes back here.
 			frm.set_value("calculated_amount", 1);

@@ -73,6 +73,14 @@ context("Portal draft restore when the picker hides the fully shipped PO line", 
 		cy.get("#calculated-amount").click().should("not.be.checked");
 		rate().clear().type("5").blur();
 		cy.get("#calculated-amount").should("be.checked");
+
+		// A box the supplier unticked stays unticked, with the amount they typed.
+		cy.get("#calculated-amount").uncheck();
+		cy.get("#supplier-invoice-amount").clear().type("99");
+		rate().clear().type("0").blur();
+		rate().clear().type("5").blur();
+		cy.get("#calculated-amount").should("not.be.checked");
+		cy.get("#supplier-invoice-amount").should("have.value", "99");
 	});
 
 	it("lets a Job ASN's amount be typed before any item is ticked", () => {

@@ -655,6 +655,10 @@ class TestSparseBulkUpload(IntegrationTestCase):
 		asn = create_job_asn_for_supplier(sco.supplier, sco.name, {"supplier_invoice_amount": 75})
 		# A Job ASN has no Purchase Order taxes to calculate from.
 		self.assertEqual((asn.calculated_amount, asn.supplier_invoice_amount), (0, 75))
+		# Its rates are in company currency, even when the Purchase Order is not.
+		frappe.db.set_value("Purchase Order", sco.purchase_order, "currency", "USD")
+		asn.reload().save(ignore_permissions=True)
+		self.assertEqual(asn.currency, frappe.get_cached_value("Company", sco.company, "default_currency"))
 		asn.items[0].batch_no = "LOT-1"
 		with self.assertRaises(frappe.ValidationError) as raised:
 			asn.save(ignore_permissions=True)

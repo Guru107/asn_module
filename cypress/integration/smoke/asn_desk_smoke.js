@@ -275,6 +275,17 @@ context("ASN desk", () => {
 		set_line(0, "item_code", "FG-1");
 		ticked().should("eq", 1);
 		amount().should("eq", 50);
+
+		// A box the user unticked stays unticked.
+		tick(0);
+		set_amount(33);
+		cy.intercept("GET", "/api/method/*.get_subcontracting_order_items*", { message: [] });
+		set_line(0, "subcontracting_order", "SCO-1");
+		set_line(0, "purchase_order", "PO-2");
+		set_line(0, "item_code", "FG-1");
+		line(0).should("include", { qty: 10 });
+		ticked().should("eq", 0);
+		amount().should("eq", 33);
 	});
 
 	it("clears the invoice amount when it cannot be calculated", () => {

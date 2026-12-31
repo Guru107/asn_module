@@ -3,6 +3,7 @@ from dataclasses import dataclass
 from typing import Any
 
 import frappe
+from erpnext import get_company_currency
 from erpnext.controllers.taxes_and_totals import calculate_taxes_and_totals
 from erpnext.utilities.transaction_base import validate_uom_is_integer
 from frappe import _
@@ -240,14 +241,15 @@ class ASN(WebsiteGenerator):
 		)
 
 	def _set_currency(self):
-		"""The rates and the invoice amount are in the currency of the order."""
+		"""The rates and the invoice amount are in the currency of the order's rates."""
 		row = self.items[0] if self.items else frappe._dict()
-		purchase_order = row.purchase_order
-		if row.subcontracting_order:
-			purchase_order = frappe.db.get_value(
-				"Subcontracting Order", row.subcontracting_order, "purchase_order"
-			)
-		self.currency = purchase_order and frappe.db.get_value("Purchase Order", purchase_order, "currency")
+		self.currency = None
+		if row.purchase_order:
+			self.currency = frappe.db.get_value("Purchase Order", row.purchase_order, "currency")
+		elif row.subcontracting_order:
+			# ERPNext keeps these rates in company currency, whatever the Purchase Order's is.
+			company = frappe.db.get_value("Subcontracting Order", row.subcontracting_order, "company")
+			self.currency = company and get_company_currency(company)
 
 	def _set_calculated_amount(self):
 		"""Every way of making an ASN saves through here, so all of them follow Calculated Amount."""
