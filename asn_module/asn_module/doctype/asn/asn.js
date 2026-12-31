@@ -39,16 +39,8 @@ frappe.ui.form.on("ASN", {
 			frm.__last_supplier = frm.doc.supplier;
 			frm.__order_lines = {};
 			frm.__invoice_amount_request = null;
-			const { supplier_invoice_amount: amount, items } = frm.doc;
-			const calculated = !user_enters_amount(frm.doc);
-			frm.__prefilled_invoice_amount = calculated ? amount : 0;
-			// A portal or CSV draft may have no amount: show it before the user can submit it.
-			const is_draft = frm.doc.docstatus === 0 && !frm.is_new();
-			if (is_draft && calculated && !flt(amount) && items?.length && frm.has_perm("write")) {
-				prefill_invoice_amount(frm);
-			}
+			frm.__nothing_to_calculate = nothing_to_calculate(frm.doc);
 		}
-		lock_invoice_amount(frm);
 		// Load ahead: the item dropdown's query cannot wait for the server.
 		if (frm.doc.docstatus === 0) {
 			(frm.doc.items || []).forEach((row) => {
@@ -61,14 +53,22 @@ frappe.ui.form.on("ASN", {
 	},
 
 	async validate(frm) {
-		if (!flt(frm.doc.supplier_invoice_amount)) {
-			prefill_invoice_amount(frm);
+		await frm.__invoice_amount_request;
+		// The server calculates the amount again on save; a missing one would stop the save here.
+		if (frm.doc.calculated_amount && !frm.doc.supplier_invoice_amount) {
+			frm.doc.supplier_invoice_amount = 0;
 		}
-		// Save waits for the amount of the last edit, and stops when that failed and left it blank.
-		const failed = (await frm.__invoice_amount_request) === false;
-		if (failed && !flt(frm.doc.supplier_invoice_amount)) {
-			frappe.validated = false;
+	},
+
+	calculated_amount(frm) {
+		if (frm.doc.calculated_amount && nothing_to_calculate(frm.doc)) {
+			frappe.show_alert(
+				__("There is no Purchase Order rate to calculate from. Enter the amount.")
+			);
+			frm.set_value("calculated_amount", 0);
+			return;
 		}
+		prefill_invoice_amount(frm);
 	},
 
 	supplier(frm) {
@@ -162,9 +162,8 @@ function change_order(frm, cdt, cdn, order_field) {
 	prefill_invoice_amount(frm);
 }
 
-// Supplier Invoice Amount is calculated from the rows, except where there is nothing to calculate it from:
-// a Subcontracting Order, which has no taxes, and Purchase Order lines without a rate.
-function user_enters_amount(doc) {
+// A Subcontracting Order has no taxes, and Purchase Order lines may have no rate: the user enters the amount.
+function nothing_to_calculate(doc) {
 	const rows = doc.items || [];
 	const lines = rows.filter((row) => row.purchase_order_item);
 	return (
@@ -173,17 +172,8 @@ function user_enters_amount(doc) {
 	);
 }
 
-function lock_invoice_amount(frm) {
-	frm.set_df_property(
-		"supplier_invoice_amount",
-		"read_only",
-		user_enters_amount(frm.doc) ? 0 : 1
-	);
-}
-
 async function set_invoice_amount(frm, amount, currency) {
 	const currency_changed = currency !== (frm.doc.currency || "");
-	frm.__prefilled_invoice_amount = amount;
 	await frm.set_value({ currency, supplier_invoice_amount: amount });
 	// The row rates are in this currency too.
 	if (currency_changed) {
@@ -191,20 +181,32 @@ async function set_invoice_amount(frm, amount, currency) {
 	}
 }
 
+// Shows the amount the server will save while Calculated Amount is ticked.
 function prefill_invoice_amount(frm) {
-	lock_invoice_amount(frm);
-	if (user_enters_amount(frm.doc)) {
+	if (nothing_to_calculate(frm.doc)) {
+		frm.__nothing_to_calculate = true;
 		frm.__invoice_amount_request = null;
-		// Take back what was filled in for other rows, never what the user typed.
-		const amount = flt(frm.doc.supplier_invoice_amount);
-		const change = amount - flt(frm.__prefilled_invoice_amount);
-		if (!flt(change, precision("supplier_invoice_amount", frm.doc))) {
+		if (frm.doc.calculated_amount) {
+			// The amount was for other rows.
+			frm.set_value("calculated_amount", 0);
 			set_invoice_amount(frm, 0, "");
 		}
 		return;
 	}
 	const name = frm.doc.name;
 	const rows = (frm.doc.items || []).filter((row) => row.purchase_order_item && row.qty > 0);
+	if (frm.__nothing_to_calculate && rows.length) {
+		frm.__nothing_to_calculate = false;
+		if (!frm.doc.calculated_amount) {
+			// Its handler comes back here.
+			frm.set_value("calculated_amount", 1);
+			return;
+		}
+	}
+	if (!frm.doc.calculated_amount) {
+		frm.__invoice_amount_request = null;
+		return;
+	}
 	const orders = new Set(rows.map((row) => row.purchase_order));
 	const request = new Promise((resolve) => {
 		// An ASN has one order; the save refuses more.
@@ -228,16 +230,15 @@ function prefill_invoice_amount(frm) {
 					__("Could not calculate the Supplier Invoice Amount. Save to try again.")
 				);
 				// A blank amount is better than one for other rows.
-				resolve({ failed: true });
+				resolve({});
 			},
 		});
-	}).then(async ({ amount, currency, failed }) => {
+	}).then(async ({ amount, currency }) => {
 		// Only the last edit counts, and only while its ASN is open.
 		if (frm.__invoice_amount_request !== request || frm.doc.name !== name) {
 			return;
 		}
 		await set_invoice_amount(frm, flt(amount), currency || "");
-		return !failed;
 	});
 	frm.__invoice_amount_request = request;
 }

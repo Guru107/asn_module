@@ -35,6 +35,9 @@ context("ASN desk", () => {
 	const amount = () => cy.window().its("cur_frm.doc.supplier_invoice_amount");
 	const amount_access = () =>
 		cy.window().its("cur_frm.fields_dict.supplier_invoice_amount.disp_status");
+	const ticked = () => cy.window().its("cur_frm.doc.calculated_amount");
+	const tick = (value) =>
+		cy.window().then((win) => win.cur_frm.set_value("calculated_amount", value));
 	const set_amount = (value) =>
 		cy.window().then((win) => win.cur_frm.set_value("supplier_invoice_amount", value));
 	const line = (index) => cy.window().its(`cur_frm.doc.items.${index}`);
@@ -109,10 +112,14 @@ context("ASN desk", () => {
 		});
 
 		// Nothing fills the amount of a Job ASN, so the user types it.
+		ticked().should("eq", 0);
 		amount_access().should("eq", "Write");
 		set_amount(500);
 		set_line(0, "qty", 3);
 		cy.window().then((win) => win.cur_frm.__invoice_amount_request);
+		amount().should("eq", 500);
+		tick(1);
+		ticked().should("eq", 0);
 		amount().should("eq", 500);
 	});
 
@@ -200,6 +207,7 @@ context("ASN desk", () => {
 				set_line(0, "qty", 4);
 				amount().should("eq", 2000);
 
+				ticked().should("eq", 1);
 				amount_access().should("eq", "Read");
 
 				// A reopened draft holds an amount this form did not fill.
@@ -207,10 +215,14 @@ context("ASN desk", () => {
 				set_line(0, "qty", 3);
 				amount().should("eq", 1500);
 
-				// A portal draft may have no amount: saving it fills one.
-				set_amount(0);
-				cy.window().then((win) => win.cur_frm.script_manager.trigger("validate"));
-				amount().should("eq", 1500);
+				tick(0);
+				amount_access().should("eq", "Write");
+				set_amount(1499.5);
+				set_line(0, "qty", 2);
+				amount().should("eq", 1499.5);
+				tick(1);
+				amount().should("eq", 1000);
+				amount_access().should("eq", "Read");
 
 				cy.window().then((win) => {
 					win.cur_frm.fields_dict.items.grid.delete_all_rows();
@@ -241,21 +253,24 @@ context("ASN desk", () => {
 		set_line(0, "qty", 4);
 		cy.window().then((win) => win.cur_frm.__invoice_amount_request);
 		amount().should("eq", 25);
+
+		// Picking a line with a rate ticks the box again.
+		cy.intercept("GET", "/api/method/*.get_purchase_order_items*", {
+			message: [order_line("PO-2", 1, "FG-1", 10)],
+		});
+		set_line(0, "purchase_order", "PO-2");
+		set_line(0, "item_code", "FG-1");
+		ticked().should("eq", 1);
+		amount().should("eq", 50);
 	});
 
-	it("stops the save when the invoice amount cannot be calculated", () => {
+	it("clears the invoice amount when it cannot be calculated", () => {
 		cy.intercept("GET", "/api/method/*.get_purchase_order_items*", {
 			message: [order_line("PO-1", 1, "FG-1", 10)],
 		});
 		cy.intercept("POST", "/api/method/*.get_invoice_amount*", {
 			message: { amount: 100, currency: "USD" },
 		});
-		const validate = () =>
-			cy.window().then(async (win) => {
-				win.frappe.validated = true;
-				await win.cur_frm.script_manager.trigger("validate");
-				return win.frappe.validated;
-			});
 		open_new_asn();
 		set_line(0, "purchase_order", "PO-1");
 		set_line(0, "item_code", "FG-1");
@@ -269,45 +284,22 @@ context("ASN desk", () => {
 		set_line(0, "qty", 4);
 		cy.contains(".modal.show", "Could not calculate the Supplier Invoice Amount");
 		amount().should("eq", 0);
-		validate().should("eq", false);
-
-		// Reloading the draft puts the saved amount back without calculating it.
-		cy.window().then((win) => {
-			win.cur_frm.doc.supplier_invoice_amount = 100;
-		});
-		validate().should("eq", true);
-		set_amount(0);
-
-		cy.intercept("POST", "/api/method/*.get_invoice_amount*", { message: { amount: 40 } });
-		validate().should("eq", true);
-		amount().should("eq", 40);
 	});
 
-	it("fills a blank draft on opening and drops the amount for a Subcontracting Order", () => {
+	it("saves the calculated amount and drops it for a Subcontracting Order", () => {
 		cy.seed_context("asn_module.utils.cypress_helpers.seed_asn_supplier_change_context").then(
 			({ asn_name }) => {
-				cy.intercept("POST", "/api/method/*.get_invoice_amount*", {
-					message: { amount: 77, currency: "USD" },
-				});
-				const open_with_amount = (value) => {
-					cy.call("frappe.client.set_value", {
-						doctype: "ASN",
-						name: asn_name,
-						// As a dict: a bare 0 is taken for no value.
-						fieldname: { supplier_invoice_amount: value },
-					});
-					cy.visit(route(`asn/${asn_name}`));
-					cy.window().its("cur_frm.doc.name", { timeout: 20000 }).should("eq", asn_name);
-				};
-				open_with_amount(0);
-				amount().should("eq", 77);
-				cy.get('[data-fieldname="supplier_invoice_amount"]').should("contain", "$");
-				cy.window().then((win) => expect(win.cur_frm.is_dirty()).to.be.ok);
+				cy.visit(route(`asn/${asn_name}`));
+				cy.window().its("cur_frm.doc.name", { timeout: 20000 }).should("eq", asn_name);
+				ticked().should("eq", 1);
+				// The server calculates it on save, whatever the form holds.
+				set_amount(1);
+				cy.window().then((win) => win.cur_frm.save());
+				cy.window().should((win) => expect(win.cur_frm.is_dirty()).to.not.be.ok);
+				amount().should("be.gt", 1);
 
-				open_with_amount(60);
-				cy.window().its("cur_frm.__prefilled_invoice_amount").should("eq", 60);
-				amount().should("eq", 60);
 				set_line(0, "subcontracting_order", "SCO-1");
+				ticked().should("eq", 0);
 				amount().should("eq", 0);
 				amount_access().should("eq", "Write");
 			}

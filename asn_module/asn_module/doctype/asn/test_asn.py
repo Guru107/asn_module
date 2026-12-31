@@ -468,6 +468,7 @@ class TestASN(IntegrationTestCase):
 	def test_a_draft_saves_with_a_zero_invoice_amount_but_cannot_be_submitted(self):
 		asn = make_test_asn()
 		asn.supplier_invoice_amount = 0
+		asn.calculated_amount = 0
 		asn.insert(ignore_permissions=True)
 
 		with self.assertRaisesRegex(frappe.ValidationError, "Supplier Invoice Amount must be greater than 0"):
@@ -700,20 +701,43 @@ class TestASN(IntegrationTestCase):
 		rows = [{"purchase_order_item": po.items[0].name, "qty": 2, "rate": 100}]
 		self.assertEqual(get_invoice_amount(po.name, rows)["currency"], "USD")
 
-	def test_validate_leaves_a_blank_supplier_invoice_amount(self):
-		po = create_purchase_order(qty=2, rate=100)
-		asn = make_test_asn(purchase_order=po, qty=2)
-		asn.supplier_invoice_amount = 0
-		self.assertEqual(frappe.utils.flt(asn.supplier_invoice_amount), 0)
-		asn.validate()
-		self.assertEqual(frappe.utils.flt(asn.supplier_invoice_amount), 0)
+	def _asn_with_amount(self, po, amount, **fields):
+		asn = make_test_asn(purchase_order=po, qty=4)
+		return asn.update({"supplier_invoice_amount": amount, "calculated_amount": 1, **fields})
 
-	def test_validate_preserves_a_typed_supplier_invoice_amount(self):
-		po = create_purchase_order(qty=2, rate=100)
-		asn = make_test_asn(purchase_order=po, qty=2)
-		asn.supplier_invoice_amount = 250
+	def test_a_ticked_calculated_amount_replaces_any_amount_sent(self):
+		po, _accounts = self._order_with_taxes({"rate": 9}, {"rate": 9})
+		po.submit()
+		for sent in (0, 250):
+			with self.subTest(sent=sent):
+				asn = self._asn_with_amount(po, sent)
+				asn.validate()
+				self.assertEqual((asn.calculated_amount, asn.supplier_invoice_amount), (1, 472))
+		asn.items = []
 		asn.validate()
-		self.assertEqual(frappe.utils.flt(asn.supplier_invoice_amount), 250)
+		self.assertEqual((asn.calculated_amount, asn.supplier_invoice_amount), (1, 0))
+
+	def test_an_unticked_calculated_amount_keeps_the_typed_amount(self):
+		po, _accounts = self._order_with_taxes({"rate": 9})
+		po.submit()
+		asn = self._asn_with_amount(po, 250, calculated_amount=0)
+		asn.validate()
+		self.assertEqual((asn.calculated_amount, asn.supplier_invoice_amount), (0, 250))
+
+	def test_calculated_amount_unticks_itself_when_no_line_has_a_rate(self):
+		po = create_purchase_order(qty=10, rate=100)
+		asn = self._asn_with_amount(po, 250)
+		asn.items[0].rate = 0
+		asn.validate()
+		self.assertEqual((asn.calculated_amount, asn.supplier_invoice_amount), (0, 250))
+
+		# An amount calculated for the earlier rates is not the supplier's.
+		asn = make_test_asn(purchase_order=po, qty=4).insert(ignore_permissions=True)
+		self.assertEqual(asn.calculated_amount, 1)
+		self.assertGreater(asn.supplier_invoice_amount, 0)
+		asn.items[0].rate = 0
+		asn.save(ignore_permissions=True)
+		self.assertEqual((asn.calculated_amount, asn.supplier_invoice_amount), (0, 0))
 
 	def test_insert_defaults_status_to_draft(self):
 		asn = make_test_asn()

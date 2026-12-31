@@ -626,10 +626,13 @@ def validate_invoice_group_single_order(invoice_no: str, rows: list[ParsedBulkRo
 
 def _invoice_header(rows: list[ParsedBulkRow]) -> dict:
 	"""The invoice's header: for each field, the first of its rows that fills it."""
-	return {
+	header = {
 		field: next((value for row in rows if (value := getattr(row, field))), getattr(rows[0], field))
 		for field in ("supplier_invoice_no", *INVOICE_GROUP_FIELDS)
 	}
+	# An amount in the file is the supplier's own figure.
+	header["calculated_amount"] = 0 if header["supplier_invoice_amount"] else 1
+	return header
 
 
 def _validate_orders_are_open(supplier: str, rows: list[ParsedBulkRow]) -> None:
@@ -1131,6 +1134,7 @@ def save_draft_asn(
 		"transporter_name": header.get("transporter_name"),
 		"vehicle_number": header.get("vehicle_number"),
 		"driver_contact": header.get("driver_contact"),
+		"calculated_amount": header.get("calculated_amount", 1),
 		"supplier_invoice_amount": header["supplier_invoice_amount"],
 		"draft_purchase_order": header.get("draft_purchase_order"),
 	}

@@ -246,6 +246,7 @@ def _create_single_asn(supplier: str) -> CreateResult:
 		header=header,
 		items=items,
 	)
+	header["supplier_invoice_amount"] = asn.supplier_invoice_amount
 	return CreateResult(asn_names=[asn.name], incomplete=not _single_draft_is_complete(header, items))
 
 
@@ -258,6 +259,7 @@ def _create_job_asn(supplier: str, subcontracting_order: str) -> CreateResult:
 		lines=_job_asn_lines_from_request(),
 		asn_name=supplier_draft_asn_name(supplier, _request_value("asn_name")),
 	)
+	header["supplier_invoice_amount"] = asn.supplier_invoice_amount
 	return CreateResult(
 		asn_names=[asn.name],
 		incomplete=not _single_draft_is_complete(header, [row.as_dict() for row in asn.items]),
@@ -298,6 +300,7 @@ def _single_header(purchase_order: str = "") -> dict:
 		"transporter_name": _request_value("transporter_name"),
 		"vehicle_number": _request_value("vehicle_number"),
 		"driver_contact": _request_value("driver_contact"),
+		"calculated_amount": _posted_calculated_amount(),
 		"supplier_invoice_amount": _optional_supplier_invoice_amount(),
 		"draft_purchase_order": purchase_order,
 	}
@@ -337,6 +340,7 @@ def portal_draft_form(supplier: str, asn_name: str | None) -> dict | None:
 			"supplier_invoice_no",
 			"supplier_invoice_date",
 			"expected_delivery_date",
+			"calculated_amount",
 			"supplier_invoice_amount",
 			"lr_no",
 			"lr_date",
@@ -397,6 +401,7 @@ def portal_draft_form(supplier: str, asn_name: str | None) -> dict | None:
 		"supplier_invoice_no": doc.supplier_invoice_no or "",
 		"supplier_invoice_date": _date_input(doc.supplier_invoice_date),
 		"expected_delivery_date": _date_input(doc.expected_delivery_date),
+		"calculated_amount": doc.calculated_amount,
 		"supplier_invoice_amount": doc.supplier_invoice_amount,
 		"lr_no": doc.lr_no or "",
 		"lr_date": _date_input(doc.lr_date),
@@ -514,6 +519,7 @@ def posted_single_draft_form() -> dict | None:
 		"supplier_invoice_no": _request_value("supplier_invoice_no"),
 		"supplier_invoice_date": _request_value("supplier_invoice_date"),
 		"expected_delivery_date": _request_value("expected_delivery_date"),
+		"calculated_amount": _posted_calculated_amount(),
 		"supplier_invoice_amount": _request_value("supplier_invoice_amount"),
 		"lr_no": _request_value("lr_no"),
 		"lr_date": _request_value("lr_date"),
@@ -635,6 +641,12 @@ def _posted_subcontracting_order() -> str:
 	if "subcontracting_order" not in form_dict:
 		return ""
 	return (form_dict.get("subcontracting_order") or "").strip()
+
+
+def _posted_calculated_amount() -> int:
+	"""The form posts 0, and a 1 too when the box is ticked. A caller that posts neither gets the default."""
+	posted = _request_list("calculated_amount")
+	return cint(not posted or "1" in posted)
 
 
 def _optional_supplier_invoice_amount() -> float:

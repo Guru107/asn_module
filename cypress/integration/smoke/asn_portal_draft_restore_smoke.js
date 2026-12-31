@@ -50,4 +50,27 @@ context("Portal draft restore when the picker hides the fully shipped PO line", 
 		);
 		cy.get("#single-manual-rows .single-row", { timeout: 20000 }).should("have.length", 1);
 	});
+
+	it("locks the invoice amount while Calculated amount is ticked", () => {
+		cy.visit(`/asn_new?asn_name=${encodeURIComponent(seeded.draft_name)}`, {
+			failOnStatusCode: false,
+		});
+		cy.get("#single-manual-rows .single-row", { timeout: 20000 }).should("have.length", 1);
+		cy.get("#calculated-amount").should("be.checked");
+		cy.get("#supplier-invoice-amount").should("have.attr", "readonly");
+
+		cy.get("#calculated-amount").uncheck();
+		cy.get("#supplier-invoice-amount").clear().type("123");
+		cy.get("#calculated-amount").check();
+		cy.get("#supplier-invoice-amount").should("have.attr", "readonly");
+
+		// Rows without a rate leave nothing to calculate from.
+		const rate = () => cy.get("#single-manual-rows input[name='single_manual_rate']").first();
+		rate().clear().type("0").blur();
+		cy.get("#calculated-amount").should("not.be.checked");
+		cy.get("#supplier-invoice-amount").should("not.have.attr", "readonly");
+		cy.get("#supplier-invoice-amount").should("have.value", "");
+		rate().clear().type("5").blur();
+		cy.get("#calculated-amount").should("be.checked");
+	});
 });
