@@ -208,14 +208,15 @@ function prefill_invoice_amount(frm) {
 	}
 	const name = frm.doc.name;
 	const rows = (frm.doc.items || []).filter((row) => row.purchase_order_item && row.qty > 0);
-	// A box the user unticked stays unticked.
+	// A box the user unticked stays unticked: ticked here means any earlier untick by the form is over.
+	if (frm.doc.calculated_amount) {
+		frm.__unticked_itself = false;
+	}
 	if (frm.__unticked_itself && rows.length) {
 		frm.__unticked_itself = false;
-		if (!frm.doc.calculated_amount) {
-			// Its handler comes back here.
-			frm.set_value("calculated_amount", 1);
-			return;
-		}
+		// Its handler comes back here.
+		frm.set_value("calculated_amount", 1);
+		return;
 	}
 	if (!frm.doc.calculated_amount) {
 		frm.__invoice_amount_request = null;
