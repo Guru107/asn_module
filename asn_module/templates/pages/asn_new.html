@@ -686,7 +686,13 @@
 						<div class="row mt-3">
 							<div class="col-md-4 mb-3">
 								<label class="form-label" for="supplier-invoice-amount">{{ _("Supplier invoice amount") }}</label>
-								<input type="number" class="form-control" id="supplier-invoice-amount" name="supplier_invoice_amount" min="0" step="0.01">
+								<input type="number" class="form-control" id="supplier-invoice-amount" name="supplier_invoice_amount" min="0" step="0.01" readonly>
+								<div class="form-check mt-2">
+									<input type="hidden" name="calculated_amount" value="0">
+									<input type="checkbox" class="form-check-input" id="calculated-amount" name="calculated_amount" value="1" aria-describedby="calculated-amount-help" checked>
+									<label class="form-check-label" for="calculated-amount">{{ _("Calculated amount") }}</label>
+								</div>
+								<small class="text-muted" id="calculated-amount-help">{{ _("Filled in when you save, from the quantity, rate and Purchase Order taxes. Untick to enter it yourself.") }}</small>
 							</div>
 						</div>
 
@@ -737,7 +743,8 @@
 									<li>{{ _("A blank qty takes all that is left on the order for the item. A blank rate takes the order's rate.") }}</li>
 									<li>{{ _("One row per item. If the order has the same item on more than one row, use sr_no, the order's row number, to pick one.") }}</li>
 									<li>{{ _("To split an order line by batch, add a row for each batch with its batch_no and qty. The qty cannot be blank. This is only for items tracked by batch on a purchase_order.") }}</li>
-									<li>{{ _("Vehicle number and invoice amount can be filled in on the draft. Both are needed to submit it.") }}</li>
+									<li>{{ _("A blank supplier_invoice_amount is calculated from the quantity, rate and purchase order taxes. For a subcontracting_order, or an order without rates, enter it here or on the draft.") }}</li>
+									<li>{{ _("Vehicle number can be filled in on the draft. It is needed to submit it.") }}</li>
 								</ul>
 							</div>
 
@@ -976,6 +983,8 @@
 		selectedItemByKey.clear();
 		rowsRoot.innerHTML = "";
 		itemFilterInput.value = "";
+		// It was calculated for the rows just removed.
+		if (calculatedAmount.checked) amountInput.value = "";
 	}
 
 	function syncHiddenPoInputs() {
@@ -1524,6 +1533,7 @@
 			closeScoSuggestions();
 			clearPoBtn.click();
 			scoInput.value = name;
+			syncInvoiceAmount();
 			void loadScoItems(name);
 		}
 
@@ -1634,6 +1644,34 @@
 	renderItemPicker();
 	itemPicker.hidden = true;
 
+	const amountInput = document.getElementById("supplier-invoice-amount");
+	const calculatedAmount = document.getElementById("calculated-amount");
+	let nothingToCalculate = false;
+	let untickedByUser = false;
+	// As on save: a Subcontracting Order, or rows without a rate, leave nothing to calculate from.
+	function syncInvoiceAmount() {
+		const rates = [...rowsRoot.querySelectorAll('[name="single_manual_rate"]')].map((input) => input.value);
+		const nothing =
+			Boolean(scoInput?.value.trim()) ||
+			(rates.length > 0 && rates.every((rate) => rate !== "" && Number(rate) === 0));
+		// A saved draft that is unticked although its rows have rates.
+		if (rates.length && !nothing && !nothingToCalculate && !calculatedAmount.checked) untickedByUser = true;
+		if ((nothing || rates.length) && nothing !== nothingToCalculate) {
+			nothingToCalculate = nothing;
+			if (nothing && calculatedAmount.checked) amountInput.value = "";
+			calculatedAmount.checked = !nothing && !untickedByUser;
+		}
+		if (nothing) calculatedAmount.checked = false;
+		amountInput.readOnly = calculatedAmount.checked;
+	}
+	new MutationObserver(syncInvoiceAmount).observe(rowsRoot, { childList: true });
+	// On change, not input: a rate passes through 0 while it is typed.
+	rowsRoot.addEventListener("change", syncInvoiceAmount);
+	calculatedAmount.addEventListener("change", () => {
+		untickedByUser = !calculatedAmount.checked;
+		syncInvoiceAmount();
+	});
+
 	const draftForm = {{ (draft_form or none) | tojson }};
 	function setNamedInput(name, value) {
 		const el = document.querySelector(`#single-asn-form [name="${name}"]`);
@@ -1644,7 +1682,8 @@
 		setNamedInput("supplier_invoice_no", draftForm.supplier_invoice_no);
 		setNamedInput("supplier_invoice_date", draftForm.supplier_invoice_date);
 		setNamedInput("expected_delivery_date", draftForm.expected_delivery_date);
-		setNamedInput("supplier_invoice_amount", draftForm.supplier_invoice_amount);
+		calculatedAmount.checked = Boolean(draftForm.calculated_amount);
+		syncInvoiceAmount();
 		setNamedInput("lr_no", draftForm.lr_no);
 		setNamedInput("lr_date", draftForm.lr_date);
 		setNamedInput("transporter_name", draftForm.transporter_name);
@@ -1701,6 +1740,8 @@
 				renderItemPicker();
 			});
 		}
+		// After the order above, which clears a calculated amount.
+		setNamedInput("supplier_invoice_amount", draftForm.supplier_invoice_amount);
 	}
 })();
 </script>

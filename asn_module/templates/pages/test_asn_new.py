@@ -567,7 +567,7 @@ class TestASNNewPortalPage(IntegrationTestCase):
 			patch("asn_module.templates.pages.asn_new._parse_single_rows", return_value=[]),
 			patch(
 				"asn_module.templates.pages.asn_new.save_draft_asn",
-				return_value=SimpleNamespace(name="ASN-DRAFT"),
+				return_value=SimpleNamespace(name="ASN-DRAFT", supplier_invoice_amount=20),
 			),
 		):
 			result = asn_new._create_single_asn("Supp-001")
@@ -606,7 +606,7 @@ class TestASNNewPortalPage(IntegrationTestCase):
 			patch("asn_module.templates.pages.asn_new._parse_single_rows", return_value=[]),
 			patch(
 				"asn_module.templates.pages.asn_new.save_draft_asn",
-				return_value=SimpleNamespace(name="ASN-DRAFT-1"),
+				return_value=SimpleNamespace(name="ASN-DRAFT-1", supplier_invoice_amount=20),
 			) as save_draft,
 		):
 			result = asn_new._create_single_asn("Supp-001")
@@ -632,6 +632,14 @@ class TestASNNewPortalPage(IntegrationTestCase):
 			with self.subTest(field=field):
 				self.assertFalse(asn_new._single_draft_is_complete({**header, field: blank}, items))
 
+	def test_the_calculated_amount_box_is_ticked_unless_the_form_unticks_it(self):
+		for posted, expected in (([], 1), (["0"], 0), (["0", "1"], 1)):
+			with (
+				self.subTest(posted=posted),
+				patch("asn_module.templates.pages.asn_new._request_list", return_value=posted),
+			):
+				self.assertEqual(asn_new._posted_calculated_amount(), expected)
+
 	def test_portal_draft_form_keeps_the_purchase_order_when_the_draft_has_no_rows(self):
 		doc = SimpleNamespace(
 			name="ASN-1",
@@ -640,6 +648,7 @@ class TestASNNewPortalPage(IntegrationTestCase):
 			supplier_invoice_no="",
 			supplier_invoice_date=None,
 			expected_delivery_date=None,
+			calculated_amount=1,
 			supplier_invoice_amount=0,
 			lr_no="",
 			lr_date=None,
@@ -665,6 +674,7 @@ class TestASNNewPortalPage(IntegrationTestCase):
 			supplier_invoice_no="",
 			supplier_invoice_date=None,
 			expected_delivery_date=None,
+			calculated_amount=1,
 			supplier_invoice_amount=0,
 			lr_no="",
 			lr_date=None,
@@ -793,7 +803,7 @@ class TestASNNewPortalPage(IntegrationTestCase):
 			),
 			patch(
 				"asn_module.templates.pages.asn_new.save_draft_asn",
-				return_value=SimpleNamespace(name="ASN-0001"),
+				return_value=SimpleNamespace(name="ASN-0001", supplier_invoice_amount=20),
 			) as save_draft,
 		):
 			result = asn_new._create_single_asn("Supp-001")
@@ -834,7 +844,7 @@ class TestASNNewPortalPage(IntegrationTestCase):
 			),
 			patch(
 				"asn_module.templates.pages.asn_new.save_draft_asn",
-				return_value=SimpleNamespace(name="ASN-0001"),
+				return_value=SimpleNamespace(name="ASN-0001", supplier_invoice_amount=20),
 			) as save_draft,
 		):
 			asn_new._create_single_asn("Supp-001")
@@ -1233,7 +1243,7 @@ class TestASNNewPortalPage(IntegrationTestCase):
 			),
 			patch(
 				"asn_module.templates.pages.asn_new.save_draft_asn",
-				return_value=SimpleNamespace(name="ASN-DRAFT-1"),
+				return_value=SimpleNamespace(name="ASN-DRAFT-1", supplier_invoice_amount=20),
 			) as save_draft,
 		):
 			result = asn_new._create_single_asn("Supp-001")
@@ -1281,7 +1291,7 @@ class TestASNNewPortalPage(IntegrationTestCase):
 			),
 			patch(
 				"asn_module.templates.pages.asn_new.save_draft_asn",
-				return_value=SimpleNamespace(name="ASN-DRAFT-1"),
+				return_value=SimpleNamespace(name="ASN-DRAFT-1", supplier_invoice_amount=20),
 			) as save_draft,
 		):
 			asn_new._create_single_asn("Supp-001")
@@ -1320,7 +1330,7 @@ class TestASNNewPortalPage(IntegrationTestCase):
 			),
 			patch(
 				"asn_module.templates.pages.asn_new.save_draft_asn",
-				return_value=SimpleNamespace(name="ASN-DRAFT-1"),
+				return_value=SimpleNamespace(name="ASN-DRAFT-1", supplier_invoice_amount=20),
 			) as save_draft,
 		):
 			asn_new._create_single_asn("Supp-001")

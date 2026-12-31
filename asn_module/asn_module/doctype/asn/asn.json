@@ -26,7 +26,9 @@
 		"supplier_invoice_no",
 		"supplier_invoice_date",
 		"column_break_3",
+		"calculated_amount",
 		"supplier_invoice_amount",
+		"currency",
 		"draft_purchase_order",
 		"qr_section",
 		"scan_code_label",
@@ -152,10 +154,27 @@
 			"fieldtype": "Column Break"
 		},
 		{
+			"default": "1",
+			"description": "Supplier Invoice Amount comes from the quantity, rate and Purchase Order taxes. Untick to enter it. Unticks itself for a Subcontracting Order or lines without a rate.",
+			"fieldname": "calculated_amount",
+			"fieldtype": "Check",
+			"label": "Calculated Amount"
+		},
+		{
 			"fieldname": "supplier_invoice_amount",
 			"fieldtype": "Currency",
 			"label": "Supplier Invoice Amount",
+			"options": "currency",
+			"read_only_depends_on": "eval:doc.calculated_amount",
 			"reqd": 1
+		},
+		{
+			"fieldname": "currency",
+			"fieldtype": "Link",
+			"hidden": 1,
+			"label": "Currency",
+			"options": "Currency",
+			"read_only": 1
 		},
 		{
 			"fieldname": "draft_purchase_order",
@@ -209,7 +228,7 @@
 	"index_web_pages_for_search": 0,
 	"is_submittable": 1,
 	"links": [],
-	"modified": "2026-12-29 15:00:00.000000",
+	"modified": "2026-12-31 12:00:00.000000",
 	"modified_by": "Administrator",
 	"module": "ASN Module",
 	"name": "ASN",

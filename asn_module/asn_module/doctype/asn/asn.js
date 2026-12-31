@@ -38,6 +38,8 @@ frappe.ui.form.on("ASN", {
 			frm.__last_supplier_doc = frm.doc.name;
 			frm.__last_supplier = frm.doc.supplier;
 			frm.__order_lines = {};
+			frm.__invoice_amount_request = null;
+			frm.__unticked_itself = nothing_to_calculate(frm.doc);
 		}
 		// Load ahead: the item dropdown's query cannot wait for the server.
 		if (frm.doc.docstatus === 0) {
@@ -48,6 +50,25 @@ frappe.ui.form.on("ASN", {
 				}
 			});
 		}
+	},
+
+	async validate(frm) {
+		await frm.__invoice_amount_request;
+		// The server calculates the amount again on save; a missing one would stop the save here.
+		if (frm.doc.calculated_amount && !frm.doc.supplier_invoice_amount) {
+			frm.doc.supplier_invoice_amount = 0;
+		}
+	},
+
+	calculated_amount(frm) {
+		if (frm.doc.calculated_amount && nothing_to_calculate(frm.doc)) {
+			frappe.show_alert(
+				__("There is no Purchase Order rate to calculate from. Enter the amount.")
+			);
+			frm.set_value("calculated_amount", 0);
+			return;
+		}
+		prefill_invoice_amount(frm);
 	},
 
 	supplier(frm) {
@@ -68,6 +89,7 @@ frappe.ui.form.on("ASN", {
 				frm.clear_table("items");
 				frm.refresh_field("items");
 				frm.__last_supplier = frm.doc.supplier;
+				prefill_invoice_amount(frm);
 			},
 			function () {
 				// Restoring fires this handler again; skip it so the prompt shows once.
@@ -137,6 +159,103 @@ function change_order(frm, cdt, cdn, order_field) {
 		order_lines(frm, order_field, row[order_field]);
 	}
 	frm.refresh_field("items");
+	prefill_invoice_amount(frm);
+	set_currency(frm, row);
+}
+
+// A typed amount needs the order's currency before the save sets it.
+async function set_currency(frm, row) {
+	const order = row.purchase_order;
+	const { message } = order
+		? await frappe.db.get_value("Purchase Order", order, "currency")
+		: { message: {} };
+	if (row.purchase_order === order && locals[row.doctype]?.[row.name] === row) {
+		await frm.set_value("currency", message?.currency || "");
+		frm.refresh_field("items");
+	}
+}
+
+// A Subcontracting Order has no taxes, and Purchase Order lines may have no rate: the user enters the amount.
+function nothing_to_calculate(doc) {
+	const rows = doc.items || [];
+	const lines = rows.filter((row) => row.purchase_order_item);
+	return (
+		rows.some((row) => row.subcontracting_order) ||
+		(lines.length > 0 && lines.every((row) => !flt(row.rate)))
+	);
+}
+
+async function set_invoice_amount(frm, amount, currency) {
+	const currency_changed = currency !== (frm.doc.currency || "");
+	await frm.set_value({ currency, supplier_invoice_amount: amount });
+	// The row rates are in this currency too.
+	if (currency_changed) {
+		frm.refresh_field("items");
+	}
+}
+
+// Shows the amount the server will save while Calculated Amount is ticked.
+function prefill_invoice_amount(frm) {
+	if (nothing_to_calculate(frm.doc)) {
+		frm.__invoice_amount_request = null;
+		if (frm.doc.calculated_amount) {
+			frm.__unticked_itself = true;
+			// The amount was for other rows.
+			frm.set_value("calculated_amount", 0);
+			set_invoice_amount(frm, 0, frm.doc.currency || "");
+		}
+		return;
+	}
+	const name = frm.doc.name;
+	const rows = (frm.doc.items || []).filter((row) => row.purchase_order_item && row.qty > 0);
+	// A box the user unticked stays unticked: ticked here means any earlier untick by the form is over.
+	if (frm.doc.calculated_amount) {
+		frm.__unticked_itself = false;
+	}
+	if (frm.__unticked_itself && rows.length) {
+		frm.__unticked_itself = false;
+		// Its handler comes back here.
+		frm.set_value("calculated_amount", 1);
+		return;
+	}
+	if (!frm.doc.calculated_amount) {
+		frm.__invoice_amount_request = null;
+		return;
+	}
+	const orders = new Set(rows.map((row) => row.purchase_order));
+	const request = new Promise((resolve) => {
+		// An ASN has one order; the save refuses more.
+		if (orders.size !== 1) {
+			resolve({});
+			return;
+		}
+		frappe.call({
+			method: "asn_module.asn_module.doctype.asn.asn.get_invoice_amount",
+			args: {
+				purchase_order: rows[0].purchase_order,
+				rows: rows.map(({ purchase_order_item, qty, rate }) => ({
+					purchase_order_item,
+					qty,
+					rate,
+				})),
+			},
+			callback: (r) => resolve(r.message || {}),
+			error() {
+				frappe.msgprint(
+					__("Could not calculate the Supplier Invoice Amount. Save to try again.")
+				);
+				// A blank amount is better than one for other rows.
+				resolve({});
+			},
+		});
+	}).then(async ({ amount, currency }) => {
+		// Only the last edit counts, and only while its ASN is open.
+		if (frm.__invoice_amount_request !== request || frm.doc.name !== name) {
+			return;
+		}
+		await set_invoice_amount(frm, flt(amount), currency || "");
+	});
+	frm.__invoice_amount_request = request;
 }
 
 // Rows may share a Purchase Order line only by batch: the new row takes what the others leave of it.
@@ -201,12 +320,21 @@ async function pick_order_line(frm, cdt, cdn) {
 	frm.refresh_field("items");
 }
 
+async function pick_item(frm, cdt, cdn) {
+	await pick_order_line(frm, cdt, cdn);
+	prefill_invoice_amount(frm);
+}
+
 frappe.ui.form.on("ASN Item", {
+	items_remove: prefill_invoice_amount,
+	// "Delete all rows" fires only this one.
+	items_delete: prefill_invoice_amount,
+
 	items_add(frm, cdt, cdn) {
 		const row = locals[cdt][cdn];
 		// Only a duplicated row arrives with an item: it must not share the original's order line.
 		if (row.item_code && order_field_of(row)) {
-			pick_order_line(frm, cdt, cdn);
+			pick_item(frm, cdt, cdn);
 			return;
 		}
 		const above = frm.doc.items[row.idx - 2];
@@ -227,11 +355,12 @@ frappe.ui.form.on("ASN Item", {
 		change_order(frm, cdt, cdn, "subcontracting_order");
 	},
 
-	item_code: pick_order_line,
+	item_code: pick_item,
 
 	qty(frm, cdt, cdn) {
 		const row = locals[cdt][cdn];
 		if (row.qty > 0) {
+			prefill_invoice_amount(frm);
 			return;
 		}
 

@@ -8,6 +8,7 @@ import frappe
 from frappe.utils import add_days, flt, nowdate, today
 
 from asn_module.asn_module.doctype.asn.asn import (
+	get_invoice_amount,
 	get_purchase_order_items,
 	get_subcontracting_order_items,
 )
@@ -25,6 +26,7 @@ from asn_module.tests.financial_year_dates import get_fiscal_year_test_dates
 from asn_module.utils.test_setup import (
 	TEST_COMPANY_NAME,
 	apply_item_site_requirements,
+	apply_purchase_order_site_requirements,
 	apply_receipt_site_requirements,
 	before_tests,
 	build_purchase_order_with_mandatory_fields,
@@ -345,8 +347,6 @@ def create_purchase_order(**kwargs):
 	po.set_missing_values()
 
 	if not kwargs.get("do_not_save"):
-		from asn_module.utils.test_setup import apply_purchase_order_site_requirements
-
 		apply_purchase_order_site_requirements(po, tax_description="_Test ASN Purchase Order Tax")
 		po.insert(ignore_permissions=True)
 		if not kwargs.get("do_not_submit"):
@@ -468,6 +468,7 @@ class TestASN(IntegrationTestCase):
 	def test_a_draft_saves_with_a_zero_invoice_amount_but_cannot_be_submitted(self):
 		asn = make_test_asn()
 		asn.supplier_invoice_amount = 0
+		asn.calculated_amount = 0
 		asn.insert(ignore_permissions=True)
 
 		with self.assertRaisesRegex(frappe.ValidationError, "Supplier Invoice Amount must be greater than 0"):
@@ -617,20 +618,142 @@ class TestASN(IntegrationTestCase):
 			asn.insert(ignore_permissions=True)
 		self.assertIn("Shipped qty 5.0 exceeds remaining PO qty 4.0", str(raised.exception))
 
-	def test_validate_leaves_a_blank_supplier_invoice_amount(self):
-		po = create_purchase_order(qty=2, rate=100)
-		asn = make_test_asn(purchase_order=po, qty=2)
-		asn.supplier_invoice_amount = 0
-		self.assertEqual(frappe.utils.flt(asn.supplier_invoice_amount), 0)
-		asn.validate()
-		self.assertEqual(frappe.utils.flt(asn.supplier_invoice_amount), 0)
+	def _order_with_taxes(self, *taxes, **fields):
+		"""10 x 100 on a draft order. Each tax is a dict over an "On Net Total" row on its own account."""
+		po = create_purchase_order(qty=10, rate=100, do_not_save=True)
+		apply_purchase_order_site_requirements(po, tax_description="_Test ASN Invoice Amount")
+		# Its own accounts: a site's GST accounts carry their own validation and item tax templates.
+		parent = frappe.db.get_value(
+			"Account", {"company": po.company, "is_group": 1, "root_type": "Liability"}, "name"
+		)
+		accounts = []
+		for number in range(len(taxes) + 1):
+			account = {"account_name": f"_Test ASN Tax {number}", "company": po.company}
+			# Rolled back per class, so an earlier test may have made it.
+			if not (name := frappe.db.exists("Account", account)):
+				doc = frappe.get_doc(
+					{"doctype": "Account", "parent_account": parent, "account_type": "Tax", **account}
+				)
+				name = doc.insert(ignore_permissions=True).name
+			accounts.append(name)
+		po.set("taxes", [])
+		for account, tax in zip(accounts, taxes, strict=False):
+			row = {"category": "Total", "add_deduct_tax": "Add", "charge_type": "On Net Total"}
+			po.append("taxes", row | {"account_head": account, "description": account} | tax)
+		po.update({"disable_rounded_total": 1, **fields})
+		po.insert(ignore_permissions=True)
+		return po, accounts
 
-	def test_validate_preserves_a_typed_supplier_invoice_amount(self):
+	def _invoice_amount(self, po, qty, rate=100):
+		rows = [{"purchase_order_item": po.items[0].name, "qty": qty, "rate": rate}]
+		return get_invoice_amount(po.name, json.dumps(rows))["amount"]
+
+	def test_invoice_amount_taxes_the_shipped_qty_at_the_row_rate(self):
+		po, _accounts = self._order_with_taxes({"rate": 9}, {"rate": 9})
+		self.assertEqual(self._invoice_amount(po, 4), 472)
+		self.assertEqual(self._invoice_amount(po, 4, rate=50), 236)
+		self.assertEqual(self._invoice_amount(po, 0), 0)
+
+	def test_invoice_amount_ignores_item_tax_accounts_the_order_does_not_charge(self):
+		po, accounts = self._order_with_taxes({"rate": 9}, {"rate": 9})
+		# An item tax template lists every account, IGST too. The removed prefill added them all up.
+		rates = {accounts[0]: 9, accounts[1]: 9, accounts[2]: 18}
+		po.items[0].db_set("item_tax_rate", json.dumps(rates))
+		self.assertEqual(self._invoice_amount(po, 4), 472)
+
+	def test_invoice_amount_takes_the_shipped_share_of_flat_amounts(self):
+		po, _accounts = self._order_with_taxes(
+			{"charge_type": "Actual", "tax_amount": 50}, apply_discount_on="Net Total", discount_amount=100
+		)
+		# 400 less 40 discount, plus 20 freight.
+		self.assertEqual(self._invoice_amount(po, 4), 380)
+
+	def test_invoice_amount_leaves_out_tax_withheld(self):
+		po, _accounts = self._order_with_taxes(
+			{"charge_type": "Actual", "tax_amount": 50, "add_deduct_tax": "Deduct"}
+		)
+		self.assertEqual(self._invoice_amount(po, 4), 380)
+		po.taxes[0].db_set("is_tax_withholding_account", 1)
+		self.assertEqual(self._invoice_amount(po, 4), 400)
+
+	def test_invoice_amount_does_not_apply_the_shipping_rule_again(self):
+		po, accounts = self._order_with_taxes({"charge_type": "Actual", "tax_amount": 50})
+		rule = frappe.get_doc(
+			{
+				"doctype": "Shipping Rule",
+				"label": "_Test ASN Freight",
+				"shipping_rule_type": "Buying",
+				"company": po.company,
+				"account": accounts[0],
+				"cost_center": frappe.get_cached_value("Company", po.company, "cost_center"),
+				"calculate_based_on": "Fixed",
+				"shipping_amount": 50,
+			}
+		).insert(ignore_permissions=True)
+		po.db_set("shipping_rule", rule.name)
+		self.assertEqual(self._invoice_amount(po, 4), 420)
+
+	def test_invoice_amount_needs_read_access_to_the_order(self):
+		po, _accounts = self._order_with_taxes({"rate": 9})
+		with self.set_user("Guest"), self.assertRaises(frappe.PermissionError):
+			self._invoice_amount(po, 4)
+
+	def test_validate_takes_the_currency_of_the_order(self):
 		po = create_purchase_order(qty=2, rate=100)
+		po.db_set("currency", "USD")
 		asn = make_test_asn(purchase_order=po, qty=2)
-		asn.supplier_invoice_amount = 250
 		asn.validate()
-		self.assertEqual(frappe.utils.flt(asn.supplier_invoice_amount), 250)
+		self.assertEqual(asn.currency, "USD")
+		self.assertIn("$", asn.get_formatted("supplier_invoice_amount"))
+		self.assertIn("$", asn.items[0].get_formatted("rate", asn))
+		rows = [{"purchase_order_item": po.items[0].name, "qty": 2, "rate": 100}]
+		self.assertEqual(get_invoice_amount(po.name, rows)["currency"], "USD")
+
+	def _asn_with_amount(self, po, amount, **fields):
+		asn = make_test_asn(purchase_order=po, qty=4)
+		return asn.update({"supplier_invoice_amount": amount, "calculated_amount": 1, **fields})
+
+	def test_a_ticked_calculated_amount_replaces_any_amount_sent(self):
+		po, _accounts = self._order_with_taxes({"rate": 9}, {"rate": 9})
+		po.submit()
+		for sent in (0, 250):
+			with self.subTest(sent=sent):
+				asn = self._asn_with_amount(po, sent)
+				asn.validate()
+				self.assertEqual((asn.calculated_amount, asn.supplier_invoice_amount), (1, 472))
+		asn.items = []
+		asn.validate()
+		self.assertEqual((asn.calculated_amount, asn.supplier_invoice_amount), (1, 0))
+
+	def test_an_unticked_calculated_amount_keeps_the_typed_amount(self):
+		po, _accounts = self._order_with_taxes({"rate": 9})
+		po.submit()
+		asn = self._asn_with_amount(po, 250, calculated_amount=0)
+		asn.validate()
+		self.assertEqual((asn.calculated_amount, asn.supplier_invoice_amount), (0, 250))
+
+	def test_submit_replaces_an_amount_changed_on_a_ticked_draft(self):
+		po = create_purchase_order(qty=10, rate=100)
+		asn = make_test_asn(purchase_order=po, qty=4).insert(ignore_permissions=True)
+		calculated = asn.supplier_invoice_amount
+		asn.supplier_invoice_amount = calculated + 1
+		asn.submit()
+		self.assertEqual(asn.supplier_invoice_amount, calculated)
+
+	def test_calculated_amount_unticks_itself_when_no_line_has_a_rate(self):
+		po = create_purchase_order(qty=10, rate=100)
+		asn = self._asn_with_amount(po, 250)
+		asn.items[0].rate = 0
+		asn.validate()
+		self.assertEqual((asn.calculated_amount, asn.supplier_invoice_amount), (0, 250))
+
+		# An amount calculated for the earlier rates is not the supplier's.
+		asn = make_test_asn(purchase_order=po, qty=4).insert(ignore_permissions=True)
+		self.assertEqual(asn.calculated_amount, 1)
+		self.assertGreater(asn.supplier_invoice_amount, 0)
+		asn.items[0].rate = 0
+		asn.save(ignore_permissions=True)
+		self.assertEqual((asn.calculated_amount, asn.supplier_invoice_amount), (0, 0))
 
 	def test_insert_defaults_status_to_draft(self):
 		asn = make_test_asn()

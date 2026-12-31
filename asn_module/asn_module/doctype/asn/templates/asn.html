@@ -179,7 +179,7 @@
 				<div class="asn-ro-label">{{ _("Invoice amount") }}</div>
 				<div class="asn-ro-value">
 					{% if doc.supplier_invoice_amount is not none and doc.supplier_invoice_amount != '' %}
-						{{ frappe.format(doc.supplier_invoice_amount, {"fieldtype": "Currency"}) }}
+						{{ doc.get_formatted("supplier_invoice_amount") }}
 					{% else %}
 						-
 					{% endif %}
@@ -245,7 +245,7 @@
 						<td class="text-right">{{ frappe.format(item.qty, {"fieldtype": "Float"}) }}</td>
 						<td>{{ item.uom or "-" }}</td>
 						<td class="text-right">
-							{% if item.rate is not none %}{{ frappe.format(item.rate, {"fieldtype": "Currency"}) }}{% else %}-{% endif %}
+							{% if item.rate is not none %}{{ item.get_formatted("rate", doc) }}{% else %}-{% endif %}
 						</td>
 						<td class="text-right">{{ frappe.format(item.received_qty or 0, {"fieldtype": "Float"}) }}</td>
 						<td class="text-right">{{ frappe.format(item.discrepancy_qty or 0, {"fieldtype": "Float"}) }}</td>

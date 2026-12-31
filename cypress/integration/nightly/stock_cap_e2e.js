@@ -121,12 +121,11 @@ context("ASN stock cap", { testIsolation: false }, () => {
 		// it back to the compact grid view before interacting with the page toolbar.
 		cy.get(".grid-collapse-row:visible").click();
 		cy.get(".form-in-grid:visible").should("not.exist");
-		// Supplier Invoice No/Amount are mandatory fields on the ASN doctype itself
-		// (asn.json), unrelated to the stock cap feature, but Save fails validation
-		// without them. Supplier Invoice No must also be unique per supplier, so give
-		// each document its own value rather than reusing one across tests.
+		// Supplier Invoice No is a mandatory field on the ASN doctype itself (asn.json),
+		// unrelated to the stock cap feature, but Save fails validation without it. It
+		// must also be unique per supplier, so give each document its own value rather
+		// than reusing one across tests. Supplier Invoice Amount fills itself.
 		cy.fill_field("supplier_invoice_no", `SINV-E2E-${Date.now()}`, "Data");
-		cy.fill_field("supplier_invoice_amount", "100", "Currency");
 		cy.fill_field("vehicle_number", "MH12AB1234", "Data");
 	};
 

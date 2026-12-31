@@ -493,7 +493,9 @@ class TestSparseBulkUpload(IntegrationTestCase):
 		self.assertEqual((len(names), warnings), (1, []))
 		asn = frappe.get_doc("ASN", names[0])
 		self.assertEqual((asn.docstatus, asn.supplier_invoice_no), (0, invoice_no))
-		self.assertEqual((asn.supplier_invoice_amount, asn.vehicle_number or ""), (0, ""))
+		order_total = frappe.db.get_value("Purchase Order", po.name, "grand_total")
+		self.assertEqual((asn.calculated_amount, asn.vehicle_number or ""), (1, ""))
+		self.assertEqual(asn.supplier_invoice_amount, order_total)
 		self.assertIsNone(asn.expected_delivery_date)
 		item, line = asn.items[0], po.items[0]
 		self.assertEqual(
@@ -650,11 +652,24 @@ class TestSparseBulkUpload(IntegrationTestCase):
 		self.assertFalse(frappe.db.exists("ASN", {"supplier_invoice_no": "JOB-B"}))
 
 		# The ASN itself refuses it too, whichever form it came from.
-		asn = create_job_asn_for_supplier(sco.supplier, sco.name, {"supplier_invoice_amount": 0})
+		asn = create_job_asn_for_supplier(sco.supplier, sco.name, {"supplier_invoice_amount": 75})
+		# A Job ASN has no Purchase Order taxes to calculate from.
+		self.assertEqual((asn.calculated_amount, asn.supplier_invoice_amount), (0, 75))
+		# Its rates are in company currency, even when the Purchase Order is not.
+		frappe.db.set_value("Purchase Order", sco.purchase_order, "currency", "USD")
+		asn.reload().save(ignore_permissions=True)
+		self.assertEqual(asn.currency, frappe.get_cached_value("Company", sco.company, "default_currency"))
 		asn.items[0].batch_no = "LOT-1"
 		with self.assertRaises(frappe.ValidationError) as raised:
 			asn.save(ignore_permissions=True)
 		self.assertIn("which takes no batch. Remove batch LOT-1.", str(raised.exception))
+
+	def test_an_amount_in_the_file_is_kept_and_unticks_calculated_amount(self):
+		po = self._po(qty=10, rate=500)
+		rows = [self._row(po, 2, f"TYPED-{po.name}", supplier_invoice_amount=123.0)]
+		names, _warnings = create_bulk_asns_for_supplier(po.supplier, rows)
+		asn = frappe.get_doc("ASN", names[0])
+		self.assertEqual((asn.calculated_amount, asn.supplier_invoice_amount), (0, 123))
 
 	def test_sr_no_decides_which_repeats_are_separate_lines(self):
 		po = self._po(qty=10, item_count=3)

@@ -6,6 +6,8 @@ const route = (path) => {
 context("ASN desk", () => {
 	beforeEach(() => {
 		cy.login();
+		// Most tests use orders that do not exist, and the server refuses to total those.
+		cy.intercept("POST", "/api/method/*.get_invoice_amount*", { message: {} });
 	});
 
 	it("opens ASN list without console errors", () => {
@@ -30,6 +32,14 @@ context("ASN desk", () => {
 			const row = win.cur_frm.doc.items[index];
 			return win.frappe.model.set_value(row.doctype, row.name, fieldname, value);
 		});
+	const amount = () => cy.window().its("cur_frm.doc.supplier_invoice_amount");
+	const amount_access = () =>
+		cy.window().its("cur_frm.fields_dict.supplier_invoice_amount.disp_status");
+	const ticked = () => cy.window().its("cur_frm.doc.calculated_amount");
+	const tick = (value) =>
+		cy.window().then((win) => win.cur_frm.set_value("calculated_amount", value));
+	const set_amount = (value) =>
+		cy.window().then((win) => win.cur_frm.set_value("supplier_invoice_amount", value));
 	const line = (index) => cy.window().its(`cur_frm.doc.items.${index}`);
 	const add_line = () =>
 		cy.window().then((win) => {
@@ -100,6 +110,17 @@ context("ASN desk", () => {
 			uom: "Nos",
 			order_row: 1,
 		});
+
+		// Nothing fills the amount of a Job ASN, so the user types it.
+		ticked().should("eq", 0);
+		amount_access().should("eq", "Write");
+		set_amount(500);
+		set_line(0, "qty", 3);
+		cy.window().then((win) => win.cur_frm.__invoice_amount_request);
+		amount().should("eq", 500);
+		tick(1);
+		ticked().should("eq", 0);
+		amount().should("eq", 500);
 	});
 
 	it("adds no lines for a picked order and fills the order line of each picked item", () => {
@@ -169,6 +190,156 @@ context("ASN desk", () => {
 					order_row: null,
 				});
 				cy.window().its("cur_frm.doc.items.length").should("eq", 3);
+			}
+		);
+	});
+
+	it("keeps the read-only invoice amount in step with the lines", () => {
+		cy.seed_context("asn_module.utils.cypress_helpers.seed_po_idx_order_context").then(
+			(ctx) => {
+				cy.intercept("POST", "/api/method/*.get_invoice_amount*", (req) =>
+					req.continue()
+				).as("invoice_amount");
+				open_new_asn();
+				set_line(0, "purchase_order", ctx.purchase_order);
+				set_line(0, "item_code", ctx.item_codes[2]);
+				amount().should("eq", 2500);
+				set_line(0, "qty", 4);
+				amount().should("eq", 2000);
+
+				ticked().should("eq", 1);
+				amount_access().should("eq", "Read");
+
+				// A reopened draft holds an amount this form did not fill.
+				set_amount(1234);
+				set_line(0, "qty", 3);
+				amount().should("eq", 1500);
+
+				tick(0);
+				amount_access().should("eq", "Write");
+				set_amount(1499.5);
+				set_line(0, "qty", 2);
+				amount().should("eq", 1499.5);
+
+				// A typed amount and the rates take the currency of the order picked.
+				cy.intercept("/api/method/frappe.client.get_value*", {
+					message: { currency: "USD" },
+				});
+				set_line(0, "purchase_order", "");
+				set_line(0, "purchase_order", ctx.purchase_order);
+				cy.window().its("cur_frm.doc.currency").should("eq", "USD");
+				set_line(0, "item_code", ctx.item_codes[2]);
+				line(0).should("include", { qty: 5 });
+				cy.get('.grid-row[data-idx="1"] [data-fieldname="rate"]').should("contain", "$");
+				amount().should("eq", 1499.5);
+				set_line(0, "qty", 2);
+				tick(1);
+				amount().should("eq", 1000);
+				amount_access().should("eq", "Read");
+
+				cy.window().then((win) => {
+					win.cur_frm.fields_dict.items.grid.delete_all_rows();
+				});
+				cy.window().its("cur_dialog").should("exist");
+				cy.get(".modal.show .btn-modal-primary, .modal.show .btn-primary").click();
+				amount().should("eq", 0);
+			}
+		);
+	});
+
+	it("lets the user enter the invoice amount of lines without a rate", () => {
+		cy.intercept("GET", "/api/method/*.get_purchase_order_items*", {
+			message: [{ ...order_line("PO-1", 1, "FG-1", 10), rate: 0 }],
+		});
+		// The server may still total such an order, from a flat freight charge for one.
+		cy.intercept("POST", "/api/method/*.get_invoice_amount*", { message: { amount: 50 } });
+		open_new_asn();
+		set_line(0, "purchase_order", "PO-1");
+		amount_access().should("not.eq", "Write");
+		set_line(0, "item_code", "FG-1");
+		amount_access().should("eq", "Write");
+		cy.window().then((win) => win.cur_frm.__invoice_amount_request);
+		cy.window().should((win) => {
+			expect(win.cur_frm.doc.supplier_invoice_amount || 0).to.eq(0);
+		});
+		set_amount(25);
+		set_line(0, "qty", 4);
+		cy.window().then((win) => win.cur_frm.__invoice_amount_request);
+		amount().should("eq", 25);
+
+		// Picking a line with a rate ticks the box again.
+		cy.intercept("GET", "/api/method/*.get_purchase_order_items*", {
+			message: [order_line("PO-2", 1, "FG-1", 10)],
+		});
+		set_line(0, "purchase_order", "PO-2");
+		set_line(0, "item_code", "FG-1");
+		ticked().should("eq", 1);
+		amount().should("eq", 50);
+
+		// A box the user unticked stays unticked.
+		tick(0);
+		set_amount(33);
+		cy.intercept("GET", "/api/method/*.get_subcontracting_order_items*", { message: [] });
+		set_line(0, "subcontracting_order", "SCO-1");
+		set_line(0, "purchase_order", "PO-2");
+		set_line(0, "item_code", "FG-1");
+		line(0).should("include", { qty: 10 });
+		ticked().should("eq", 0);
+		amount().should("eq", 33);
+
+		// Also after they tick and untick a box the form itself had unticked.
+		tick(1);
+		amount().should("eq", 50);
+		set_line(0, "subcontracting_order", "SCO-1");
+		ticked().should("eq", 0);
+		set_line(0, "purchase_order", "PO-2");
+		tick(1);
+		tick(0);
+		set_amount(44);
+		set_line(0, "item_code", "FG-1");
+		line(0).should("include", { qty: 10 });
+		ticked().should("eq", 0);
+		amount().should("eq", 44);
+	});
+
+	it("clears the invoice amount when it cannot be calculated", () => {
+		cy.intercept("GET", "/api/method/*.get_purchase_order_items*", {
+			message: [order_line("PO-1", 1, "FG-1", 10)],
+		});
+		cy.intercept("POST", "/api/method/*.get_invoice_amount*", {
+			message: { amount: 100, currency: "USD" },
+		});
+		open_new_asn();
+		set_line(0, "purchase_order", "PO-1");
+		set_line(0, "item_code", "FG-1");
+		amount().should("eq", 100);
+		cy.get('.grid-row[data-idx="1"] [data-fieldname="rate"]').should("contain", "$");
+
+		cy.intercept("POST", "/api/method/*.get_invoice_amount*", {
+			statusCode: 500,
+			body: {},
+		});
+		set_line(0, "qty", 4);
+		cy.contains(".modal.show", "Could not calculate the Supplier Invoice Amount");
+		amount().should("eq", 0);
+	});
+
+	it("saves the calculated amount and drops it for a Subcontracting Order", () => {
+		cy.seed_context("asn_module.utils.cypress_helpers.seed_asn_supplier_change_context").then(
+			({ asn_name }) => {
+				cy.visit(route(`asn/${asn_name}`));
+				cy.window().its("cur_frm.doc.name", { timeout: 20000 }).should("eq", asn_name);
+				ticked().should("eq", 1);
+				// The server calculates it on save, whatever the form holds.
+				set_amount(1);
+				cy.window().then((win) => win.cur_frm.save());
+				cy.window().should((win) => expect(win.cur_frm.is_dirty()).to.not.be.ok);
+				amount().should("be.gt", 1);
+
+				set_line(0, "subcontracting_order", "SCO-1");
+				ticked().should("eq", 0);
+				amount().should("eq", 0);
+				amount_access().should("eq", "Write");
 			}
 		);
 	});

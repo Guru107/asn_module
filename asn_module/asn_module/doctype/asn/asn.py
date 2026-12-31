@@ -3,6 +3,8 @@ from dataclasses import dataclass
 from typing import Any
 
 import frappe
+from erpnext import get_company_currency
+from erpnext.controllers.taxes_and_totals import calculate_taxes_and_totals
 from erpnext.utilities.transaction_base import validate_uom_is_integer
 from frappe import _
 from frappe.model.document import Document
@@ -50,6 +52,8 @@ class ASN(WebsiteGenerator):
 
 	def validate(self):
 		self._validate_one_order()
+		self._set_currency()
+		self._set_calculated_amount()
 		validate_uom_is_integer(self, "uom", "qty", "ASN Item")
 		if cint(self.docstatus) == 1:
 			self._validate_items_present()
@@ -234,6 +238,42 @@ class ASN(WebsiteGenerator):
 				"Remove draft receipts or cancel and delete receipts that reference this ASN."
 			).format(self.name, linked),
 			frappe.LinkExistsError,
+		)
+
+	def _set_currency(self):
+		"""The rates and the invoice amount are in the currency of the order's rates."""
+		row = self.items[0] if self.items else frappe._dict()
+		self.currency = None
+		if row.purchase_order:
+			self.currency = frappe.db.get_value("Purchase Order", row.purchase_order, "currency")
+		elif row.subcontracting_order:
+			# ERPNext keeps these rates in company currency, whatever the Purchase Order's is.
+			company = frappe.db.get_value("Subcontracting Order", row.subcontracting_order, "company")
+			self.currency = company and get_company_currency(company)
+
+	def _set_calculated_amount(self):
+		"""Every way of making an ASN saves through here, so all of them follow Calculated Amount."""
+		if not self.calculated_amount:
+			return
+		lines = [row for row in self.items or [] if row.purchase_order and row.purchase_order_item]
+		if any(row.subcontracting_order for row in self.items or []) or (
+			lines and not any(flt(row.rate) for row in lines)
+		):
+			# Nothing to calculate from: the amount is typed.
+			self.calculated_amount = 0
+			before = self.get_doc_before_save()
+			if (
+				before
+				and before.calculated_amount
+				and flt(before.supplier_invoice_amount) == flt(self.supplier_invoice_amount)
+			):
+				# Calculated for the earlier rows.
+				self.supplier_invoice_amount = 0
+			return
+		self.supplier_invoice_amount = (
+			_calculate_invoice_amount(frappe.get_doc("Purchase Order", lines[0].purchase_order), lines)
+			if lines
+			else 0
 		)
 
 	def _validate_one_order(self):
@@ -890,6 +930,59 @@ def get_purchase_order_items(purchase_order: str, asn_name: str | None = None) -
 		)
 
 	return result
+
+
+# POST although it only reads: a long ASN's rows do not fit in a URL.
+@frappe.whitelist(methods=["POST"])
+def get_invoice_amount(purchase_order: str, rows: str | list) -> dict:
+	"""``amount`` the supplier would invoice for these ASN rows, and its ``currency``."""
+	order = _get_accessible_purchase_order(purchase_order)
+	return {"amount": _calculate_invoice_amount(order, frappe.parse_json(rows)), "currency": order.currency}
+
+
+def _calculate_invoice_amount(order, rows: list) -> float:
+	"""Total of these ASN rows with the Purchase Order's taxes and discount.
+
+	ERPNext totals ``order``, changed in memory to hold only the shipped rows and never saved. Each
+	row has a ``purchase_order_item``, ``qty`` and ``rate``.
+	"""
+	order_lines = {line.name: line.as_dict() for line in order.items}
+	ordered_total = flt(order.total)
+
+	order.set("items", [])
+	for row in rows:
+		order_line = order_lines.get(row.get("purchase_order_item"))
+		if not order_line or flt(row.get("qty")) <= 0:
+			continue
+		line = order.append("items", order_line | {"qty": flt(row.get("qty")), "rate": flt(row.get("rate"))})
+		# The rate is already net of these; ERPNext would derive it from them again.
+		line.update(
+			{
+				"price_list_rate": 0,
+				"discount_percentage": 0,
+				"discount_amount": 0,
+				"margin_type": "",
+				"margin_rate_or_amount": 0,
+				"pricing_rules": "",
+			}
+		)
+	if not order.items:
+		return 0.0
+
+	# Flat amounts are for the whole order: charge only the shipped share of them.
+	shipped_total = sum(line.qty * line.rate for line in order.items)
+	share = shipped_total / ordered_total if ordered_total else 1
+	if not order.additional_discount_percentage:
+		order.discount_amount = flt(order.discount_amount) * share
+	for tax in order.taxes:
+		if tax.charge_type == "Actual":
+			# Tax withheld lowers what is paid, not what the supplier invoices.
+			tax.tax_amount = 0 if tax.is_tax_withholding_account else flt(tax.tax_amount) * share
+	# Its charge is already in the taxes; ERPNext would apply the rule again and charge it in full.
+	order.shipping_rule = None
+
+	calculate_taxes_and_totals(order)
+	return flt(order.grand_total)
 
 
 def remaining_qty_by_subcontracting_order_item(

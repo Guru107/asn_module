@@ -12,6 +12,7 @@ function fillAndSubmit(purchaseOrder, qty) {
 		.clear()
 		.type(`CAP-E2E-${Date.now()}`);
 	cy.fill_portal_asn_vehicle();
+	cy.get("form#single-asn-form #calculated-amount").uncheck();
 	cy.get("form#single-asn-form input[name='supplier_invoice_amount']").clear().type("100");
 	cy.get("input[name='single_manual_qty']").first().clear().type(String(qty));
 	cy.get("input[name='single_manual_rate']").first().clear().type("100");
