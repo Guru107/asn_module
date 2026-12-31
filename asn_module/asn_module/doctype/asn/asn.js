@@ -68,6 +68,11 @@ frappe.ui.form.on("ASN", {
 			return;
 		}
 		const { amount } = await calculate_invoice_amount(doc);
+		// The form is shared: it would submit the ASN opened meanwhile.
+		if (frm.doc.name !== doc.name) {
+			frappe.validated = false;
+			return;
+		}
 		const digits = precision("supplier_invoice_amount", doc);
 		if (flt(amount, digits) === flt(doc.supplier_invoice_amount, digits)) {
 			return;
@@ -238,19 +243,21 @@ function calculate_invoice_amount(doc) {
 			resolve({});
 			return;
 		}
-		frappe.call({
-			method: "asn_module.asn_module.doctype.asn.asn.get_invoice_amount",
-			args: {
-				purchase_order: rows[0].purchase_order,
-				rows: rows.map(({ purchase_order_item, qty, rate }) => ({
-					purchase_order_item,
-					qty,
-					rate,
-				})),
-			},
-			callback: (r) => resolve(r.message || {}),
-			error: () => resolve({ failed: true }),
-		});
+		frappe
+			.call({
+				method: "asn_module.asn_module.doctype.asn.asn.get_invoice_amount",
+				args: {
+					purchase_order: rows[0].purchase_order,
+					rows: rows.map(({ purchase_order_item, qty, rate }) => ({
+						purchase_order_item,
+						qty,
+						rate,
+					})),
+				},
+				callback: (r) => resolve(r.message || {}),
+			})
+			// Frappe skips `error` on a query timeout or deadlock.
+			.catch(() => resolve({ failed: true }));
 	});
 }
 

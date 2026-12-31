@@ -286,7 +286,7 @@ class ASN(WebsiteGenerator):
 
 	def _mismatched_calculated_amount(self) -> float | None:
 		"""The calculated amount, when a draft's typed amount differs from it."""
-		if self.docstatus != 0 or self.calculated_amount or self._nothing_to_calculate():
+		if self.docstatus != 0 or self.calculated_amount or not self.items or self._nothing_to_calculate():
 			return None
 		calculated = self._get_calculated_amount()
 		digits = self.precision("supplier_invoice_amount")
