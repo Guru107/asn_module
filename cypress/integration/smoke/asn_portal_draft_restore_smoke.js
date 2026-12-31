@@ -83,6 +83,45 @@ context("Portal draft restore when the picker hides the fully shipped PO line", 
 		cy.get("#supplier-invoice-amount").should("have.value", "99");
 	});
 
+	it("keeps a typed amount after a reload", () => {
+		const draft_url = `/asn_new?asn_name=${encodeURIComponent(seeded.draft_name)}`;
+		const rate = () => cy.get("#single-manual-rows input[name='single_manual_rate']").first();
+		cy.visit(draft_url, { failOnStatusCode: false });
+		cy.get("#single-manual-rows .single-row", { timeout: 20000 }).should("have.length", 1);
+		rate().clear().type("0").blur();
+		cy.get("#calculated-amount").should("not.be.checked");
+		cy.get("#supplier-invoice-amount").clear().type("99");
+		// The line is fully shipped, so the save is refused and the page comes back as posted.
+		cy.get("#single-manual-rows input[name='single_manual_qty']").first().clear().type("6");
+		cy.get("button[form='single-asn-form']").click();
+		cy.get("#single-pane .alert.alert-danger", { timeout: 20000 }).should("exist");
+		cy.get("#single-manual-rows .single-row", { timeout: 20000 }).should("have.length", 1);
+		rate().clear().type("5").blur();
+		cy.get("#calculated-amount").should("not.be.checked");
+		cy.get("#supplier-invoice-amount").should("have.value", "99");
+	});
+
+	it("warns about a typed amount before submitting", () => {
+		const asked = cy.stub().returns(false);
+		cy.on("window:confirm", asked);
+		const submit = () => {
+			cy.visit(`/asn/${seeded.draft_name.toLowerCase()}`);
+			cy.get("#asn-portal-submit-detail", { timeout: 20000 }).click();
+		};
+		submit();
+		cy.wrap(asked).should("have.been.calledOnce");
+		cy.wrap(asked).should("not.have.been.calledWithMatch", "not ticked");
+
+		cy.seed_context("frappe.client.set_value", {
+			doctype: "ASN",
+			name: seeded.draft_name,
+			fieldname: { calculated_amount: 0, supplier_invoice_amount: 99 },
+		});
+		cy.login(seeded.portal_user, seeded.portal_password);
+		submit();
+		cy.wrap(asked).should("have.been.calledWithMatch", /not ticked.*99/);
+	});
+
 	it("lets a Job ASN's amount be typed before any item is ticked", () => {
 		cy.intercept("GET", /search_open_subcontracting_orders/, {
 			message: [{ value: "SCO-1", label: "SCO-1", name: "SCO-1" }],

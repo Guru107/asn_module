@@ -782,6 +782,22 @@ class TestASN(IntegrationTestCase):
 		self.assertTrue(context.can_cancel_portal)
 		self.assertFalse(context.can_delete_portal)
 
+	def test_portal_warns_only_about_an_amount_typed_over_a_calculated_one(self):
+		def warns(calculated_amount, **row):
+			asn = make_test_asn()
+			asn.name = "ASN-CONTEXT-002"
+			asn.calculated_amount = calculated_amount
+			asn.items[0].update(row)
+			context = SimpleNamespace()
+			asn.get_context(context)
+			return context.typed_over_calculation
+
+		self.assertTrue(warns(0, rate=10))
+		self.assertFalse(warns(1, rate=10))
+		# These amounts can only be typed.
+		self.assertFalse(warns(0, rate=0))
+		self.assertFalse(warns(0, purchase_order="", purchase_order_item="", subcontracting_order="SCO-1"))
+
 	def test_make_route_keeps_detail_pages_under_asn_prefix(self):
 		asn = frappe.get_doc({"doctype": "ASN", "name": "ASN-0002"})
 		self.assertEqual(asn.make_route(), "asn/asn-0002")

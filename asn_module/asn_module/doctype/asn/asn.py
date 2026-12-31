@@ -40,6 +40,7 @@ class ASN(WebsiteGenerator):
 		context.can_delete_portal = asn_eligible_for_supplier_portal_delete(self)
 		context.can_submit_portal = self.docstatus == 0
 		context.can_edit_portal = self.docstatus == 0
+		context.typed_over_calculation = not self.calculated_amount and not self._nothing_to_calculate()
 
 	def make_route(self):
 		"""Keep detail pages under /asn/<name> even with an empty DocType-level route.
@@ -251,14 +252,19 @@ class ASN(WebsiteGenerator):
 			company = frappe.db.get_value("Subcontracting Order", row.subcontracting_order, "company")
 			self.currency = company and get_company_currency(company)
 
+	def _nothing_to_calculate(self) -> bool:
+		"""A Subcontracting Order has no taxes, and Purchase Order lines may have no rate."""
+		rows = self.items or []
+		lines = [row for row in rows if row.purchase_order_item]
+		return any(row.subcontracting_order for row in rows) or bool(
+			lines and not any(flt(row.rate) for row in lines)
+		)
+
 	def _set_calculated_amount(self):
 		"""Every way of making an ASN saves through here, so all of them follow Calculated Amount."""
 		if not self.calculated_amount:
 			return
-		lines = [row for row in self.items or [] if row.purchase_order and row.purchase_order_item]
-		if any(row.subcontracting_order for row in self.items or []) or (
-			lines and not any(flt(row.rate) for row in lines)
-		):
+		if self._nothing_to_calculate():
 			# Nothing to calculate from: the amount is typed.
 			self.calculated_amount = 0
 			before = self.get_doc_before_save()
@@ -270,6 +276,7 @@ class ASN(WebsiteGenerator):
 				# Calculated for the earlier rows.
 				self.supplier_invoice_amount = 0
 			return
+		lines = [row for row in self.items or [] if row.purchase_order and row.purchase_order_item]
 		self.supplier_invoice_amount = (
 			_calculate_invoice_amount(frappe.get_doc("Purchase Order", lines[0].purchase_order), lines)
 			if lines

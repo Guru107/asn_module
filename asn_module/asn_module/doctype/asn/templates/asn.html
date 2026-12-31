@@ -303,7 +303,12 @@
 <script>
 (() => {
 	const csrf = {{ frappe.session.csrf_token | tojson }};
-	const confirmMsg = {{ _("Submit this notice? Scan codes are created and the draft can no longer be edited.") | tojson }};
+	const confirmMsg = [
+		{% if typed_over_calculation %}
+		{{ _("Calculated amount is not ticked, so the typed invoice amount of {0} will be submitted.").format(doc.get_formatted("supplier_invoice_amount")) | tojson }},
+		{% endif %}
+		{{ _("Submit this notice? Scan codes are created and the draft can no longer be edited.") | tojson }},
+	].join("\n\n");
 	const genericErr = {{ _("This notice could not be submitted. Check the quantities and try again.") | tojson }};
 	const submitPath = "/api/method/asn_module.templates.pages.asn.submit_portal_asn";
 	const errorDialogTitle = {{ _("Error") | tojson }};

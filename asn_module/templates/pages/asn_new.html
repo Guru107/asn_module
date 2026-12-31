@@ -1654,8 +1654,6 @@
 		const nothing =
 			Boolean(scoInput?.value.trim()) ||
 			(rates.length > 0 && rates.every((rate) => rate !== "" && Number(rate) === 0));
-		// A saved draft that is unticked although its rows have rates.
-		if (rates.length && !nothing && !nothingToCalculate && !calculatedAmount.checked) untickedByUser = true;
 		if ((nothing || rates.length) && nothing !== nothingToCalculate) {
 			nothingToCalculate = nothing;
 			if (nothing && calculatedAmount.checked) amountInput.value = "";
@@ -1683,6 +1681,8 @@
 		setNamedInput("supplier_invoice_date", draftForm.supplier_invoice_date);
 		setNamedInput("expected_delivery_date", draftForm.expected_delivery_date);
 		calculatedAmount.checked = Boolean(draftForm.calculated_amount);
+		// A saved untick may be the supplier's.
+		untickedByUser = !calculatedAmount.checked;
 		syncInvoiceAmount();
 		setNamedInput("lr_no", draftForm.lr_no);
 		setNamedInput("lr_date", draftForm.lr_date);

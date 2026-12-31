@@ -112,6 +112,7 @@ Log in as `supplier.a@test`.
 | 3-5 | On `/asn_new`, set Purchase Order **PO-1**. Fill Supplier Invoice No `INV-A-001`, Invoice date, Vehicle number `MH12AB1234`, Expected delivery, LR No/Date, Transporter, Driver contact. Under **Invoice Items** tick ITEM-A and ITEM-B (the Qty box starts empty) and type qty 60 and 50. Leave **Calculated amount** ticked. Click **Save** | Redirects to `/asn/<name>` with a **Draft** indicator. Invoice amount is the rows plus PO-1's taxes. **Edit** and **Submit** are offered. A draft has no Delete | |
 | 3-6 | Start a new ASN on PO-3, ITEM-A qty 1, invoice `INV-A-NOVEH`, leave **Vehicle number** empty, untick **Calculated amount** and leave the amount empty. Save | Draft is saved and you stay on `/asn_new?asn_name=<name>` with a Draft indicator | |
 | 3-6a | Open that draft from `/asn`. Click **Submit**, then Edit, tick **Calculated amount**, Save, and Submit again | First "Supplier Invoice Amount must be greater than 0.", then "Vehicle Number is required." It stays a draft both times | |
+| 3-6d | Edit a draft, untick **Calculated amount**, type another amount and Save. Open it from `/asn` and click **Submit**, then Cancel in the prompt | The prompt first says "Calculated amount is not ticked, so the typed invoice amount of <amount> will be submitted." It stays a draft. With the box ticked, or for a Job ASN, the prompt has no such line | |
 | 3-6b | Click **Delete this notice** on that draft | Confirm: "Permanently delete this ASN? This cannot be undone." On confirm, back to `/asn`, the draft is gone, and `INV-A-NOVEH` can be used again | |
 | 3-6c | Look at `/asn` with at least one draft and one submitted ASN newer than it | Every draft is listed first with a **Delete** button; the newest 50 other ASNs follow | |
 | 3-7 | New ASN: fill the header but leave **Supplier Invoice No** empty and tick **no items**. Save | Draft is saved and you stay on `/asn_new?asn_name=<name>`; the title shows the name and a Draft indicator | |
@@ -211,6 +212,7 @@ Log in as `stores.mgr@test`. Open **ASN > New**.
 | 4-7 | Type qty 0 in a row | "Quantity must be greater than 0" and Qty goes back to 1 | |
 | 4-8 | Use Supplier Invoice No `INV-A-001`. Save | "Supplier Invoice No INV-A-001 already exists for Supplier Supplier A" | |
 | 4-9 | Fix it: PO-3 ITEM-A 30, invoice `INV-A-DESK`, vehicle set. Save, then Submit | Status **Submitted**, ASN Date today, **Scan Code (manual entry)** filled, with its barcode below it | |
+| 4-9a | On another draft, untick **Calculated Amount**, type an amount, Save, then Submit and answer **Yes** | A second question says "Calculated Amount is not ticked, so the typed Supplier Invoice Amount of <amount> will be submitted. Do you want to continue?" **No** keeps it a draft, **Yes** submits it with the typed amount. A Job ASN is not asked | |
 | 4-10 | Log in as `stores.user@test`, create a draft ASN | Can save and delete the draft, but has no **Submit** button | |
 | 4-11 | Log in as `accounts.user@test`, open an ASN | Read-only | |
 
