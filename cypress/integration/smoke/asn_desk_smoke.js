@@ -344,6 +344,64 @@ context("ASN desk", () => {
 		);
 	});
 
+	it("keeps a typed amount after a reload and asks before submitting it", () => {
+		cy.seed_context("asn_module.utils.cypress_helpers.seed_asn_supplier_change_context").then(
+			({ asn_name }) => {
+				const open_asn = () => {
+					cy.visit(route(`asn/${asn_name}`));
+					cy.window().its("cur_frm.doc.name", { timeout: 20000 }).should("eq", asn_name);
+				};
+				// Bootstrap ignores a click on a dialog that is still fading in.
+				const answer = (question, button) => {
+					cy.window().should((win) => {
+						expect(win.cur_dialog?.display).to.eq(true);
+						expect(win.cur_dialog.$body.text()).to.contain(question);
+					});
+					cy.contains(".modal.show", question).find(button).click();
+				};
+				const submit = () => {
+					cy.window().then((win) => {
+						win.cur_frm.savesubmit();
+					});
+					answer("Permanently Submit", ".btn-modal-primary");
+				};
+				const warning = "Calculated Amount is not ticked";
+
+				open_asn();
+				// The calculated amount is submitted without a question.
+				cy.window().then((win) => win.cur_frm.script_manager.trigger("before_submit"));
+
+				tick(0);
+				set_amount(33);
+				set_line(0, "rate", 0);
+				// Without a rate the amount can only be typed: no question either.
+				cy.window().then((win) => win.cur_frm.script_manager.trigger("before_submit"));
+				cy.window().then((win) => win.cur_frm.save());
+				cy.window().should((win) => expect(win.cur_frm.is_dirty()).to.not.be.ok);
+
+				open_asn();
+				line(0).should("include", { rate: 0 });
+				set_line(0, "rate", 5);
+				set_line(0, "qty", 1);
+				ticked().should("eq", 0);
+				amount().should("eq", 33);
+				cy.window().then((win) => win.cur_frm.save());
+				cy.window().should((win) => expect(win.cur_frm.is_dirty()).to.not.be.ok);
+
+				submit();
+				answer(warning, ".btn-modal-secondary");
+				cy.get(".modal.show").should("not.exist");
+				cy.window().its("frappe.validated").should("eq", false);
+				cy.window().its("cur_frm.doc.docstatus").should("eq", 0);
+
+				submit();
+				answer(warning, ".btn-modal-primary");
+				cy.window().its("cur_frm.doc.docstatus", { timeout: 20000 }).should("eq", 1);
+				amount().should("eq", 33);
+			}
+		);
+	});
+
 	it("splits the order line of an item tracked by batch", () => {
 		cy.intercept("GET", "/api/method/*.get_purchase_order_items*", {
 			message: [{ ...order_line("PO-1", 1, "FG-1", 10), has_batch_no: true }],

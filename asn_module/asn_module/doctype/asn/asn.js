@@ -39,7 +39,8 @@ frappe.ui.form.on("ASN", {
 			frm.__last_supplier = frm.doc.supplier;
 			frm.__order_lines = {};
 			frm.__invoice_amount_request = null;
-			frm.__unticked_itself = nothing_to_calculate(frm.doc);
+			// A saved untick may be the user's: only the form's own, since the ASN was opened, is undone.
+			frm.__unticked_itself = false;
 		}
 		// Load ahead: the item dropdown's query cannot wait for the server.
 		if (frm.doc.docstatus === 0) {
@@ -58,6 +59,26 @@ frappe.ui.form.on("ASN", {
 		if (frm.doc.calculated_amount && !frm.doc.supplier_invoice_amount) {
 			frm.doc.supplier_invoice_amount = 0;
 		}
+	},
+
+	// Runs after the user confirms the submit.
+	before_submit(frm) {
+		if (frm.doc.calculated_amount || nothing_to_calculate(frm.doc)) {
+			return;
+		}
+		return new Promise((resolve) => {
+			frappe.confirm(
+				__(
+					"Calculated Amount is not ticked, so the typed Supplier Invoice Amount of {0} will be submitted. Do you want to continue?",
+					[format_currency(frm.doc.supplier_invoice_amount, frm.doc.currency)]
+				),
+				resolve,
+				() => {
+					frappe.validated = false;
+					resolve();
+				}
+			);
+		});
 	},
 
 	calculated_amount(frm) {
