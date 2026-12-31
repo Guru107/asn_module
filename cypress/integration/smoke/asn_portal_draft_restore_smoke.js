@@ -70,7 +70,20 @@ context("Portal draft restore when the picker hides the fully shipped PO line", 
 		cy.get("#calculated-amount").should("not.be.checked");
 		cy.get("#supplier-invoice-amount").should("not.have.attr", "readonly");
 		cy.get("#supplier-invoice-amount").should("have.value", "");
+		cy.get("#calculated-amount").click().should("not.be.checked");
 		rate().clear().type("5").blur();
 		cy.get("#calculated-amount").should("be.checked");
+	});
+
+	it("lets a Job ASN's amount be typed before any item is ticked", () => {
+		cy.intercept("GET", /search_open_subcontracting_orders/, {
+			message: [{ value: "SCO-1", label: "SCO-1", name: "SCO-1" }],
+		});
+		cy.visit("/asn_new", { failOnStatusCode: false });
+		cy.get("#calculated-amount", { timeout: 20000 }).should("be.checked");
+		cy.get("#single-sco-input").click().type("SCO-1");
+		cy.get("#asn-sco-suggestions button", { timeout: 20000 }).first().trigger("mousedown");
+		cy.get("#calculated-amount").should("not.be.checked");
+		cy.get("#supplier-invoice-amount").type("75").should("have.value", "75");
 	});
 });

@@ -160,6 +160,19 @@ function change_order(frm, cdt, cdn, order_field) {
 	}
 	frm.refresh_field("items");
 	prefill_invoice_amount(frm);
+	set_currency(frm, row);
+}
+
+// A typed amount needs the order's currency before the save sets it.
+async function set_currency(frm, row) {
+	const order = row.purchase_order;
+	const { message } = order
+		? await frappe.db.get_value("Purchase Order", order, "currency")
+		: { message: {} };
+	if (row.purchase_order === order && locals[row.doctype]?.[row.name] === row) {
+		await frm.set_value("currency", message?.currency || "");
+		frm.refresh_field("items");
+	}
 }
 
 // A Subcontracting Order has no taxes, and Purchase Order lines may have no rate: the user enters the amount.
@@ -189,7 +202,7 @@ function prefill_invoice_amount(frm) {
 		if (frm.doc.calculated_amount) {
 			// The amount was for other rows.
 			frm.set_value("calculated_amount", 0);
-			set_invoice_amount(frm, 0, "");
+			set_invoice_amount(frm, 0, frm.doc.currency || "");
 		}
 		return;
 	}

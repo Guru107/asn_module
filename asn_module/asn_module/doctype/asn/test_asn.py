@@ -724,6 +724,14 @@ class TestASN(IntegrationTestCase):
 		asn.validate()
 		self.assertEqual((asn.calculated_amount, asn.supplier_invoice_amount), (0, 250))
 
+	def test_submit_replaces_an_amount_changed_on_a_ticked_draft(self):
+		po = create_purchase_order(qty=10, rate=100)
+		asn = make_test_asn(purchase_order=po, qty=4).insert(ignore_permissions=True)
+		calculated = asn.supplier_invoice_amount
+		asn.supplier_invoice_amount = calculated + 1
+		asn.submit()
+		self.assertEqual(asn.supplier_invoice_amount, calculated)
+
 	def test_calculated_amount_unticks_itself_when_no_line_has_a_rate(self):
 		po = create_purchase_order(qty=10, rate=100)
 		asn = self._asn_with_amount(po, 250)

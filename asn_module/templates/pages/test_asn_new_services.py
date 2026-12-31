@@ -652,7 +652,9 @@ class TestSparseBulkUpload(IntegrationTestCase):
 		self.assertFalse(frappe.db.exists("ASN", {"supplier_invoice_no": "JOB-B"}))
 
 		# The ASN itself refuses it too, whichever form it came from.
-		asn = create_job_asn_for_supplier(sco.supplier, sco.name, {"supplier_invoice_amount": 0})
+		asn = create_job_asn_for_supplier(sco.supplier, sco.name, {"supplier_invoice_amount": 75})
+		# A Job ASN has no Purchase Order taxes to calculate from.
+		self.assertEqual((asn.calculated_amount, asn.supplier_invoice_amount), (0, 75))
 		asn.items[0].batch_no = "LOT-1"
 		with self.assertRaises(frappe.ValidationError) as raised:
 			asn.save(ignore_permissions=True)

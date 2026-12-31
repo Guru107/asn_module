@@ -983,6 +983,8 @@
 		selectedItemByKey.clear();
 		rowsRoot.innerHTML = "";
 		itemFilterInput.value = "";
+		// It was calculated for the rows just removed.
+		if (calculatedAmount.checked) amountInput.value = "";
 	}
 
 	function syncHiddenPoInputs() {
@@ -1531,6 +1533,7 @@
 			closeScoSuggestions();
 			clearPoBtn.click();
 			scoInput.value = name;
+			syncInvoiceAmount();
 			void loadScoItems(name);
 		}
 
@@ -1648,13 +1651,14 @@
 	function syncInvoiceAmount() {
 		const rates = [...rowsRoot.querySelectorAll('[name="single_manual_rate"]')].map((input) => input.value);
 		const nothing =
-			Boolean(rowsRoot.querySelector('[name="subcontracting_order_item"]')) ||
+			Boolean(scoInput?.value.trim()) ||
 			(rates.length > 0 && rates.every((rate) => rate !== "" && Number(rate) === 0));
-		if (rates.length && nothing !== nothingToCalculate) {
+		if ((nothing || rates.length) && nothing !== nothingToCalculate) {
 			nothingToCalculate = nothing;
 			if (nothing && calculatedAmount.checked) amountInput.value = "";
 			calculatedAmount.checked = !nothing;
 		}
+		if (nothing) calculatedAmount.checked = false;
 		amountInput.readOnly = calculatedAmount.checked;
 	}
 	new MutationObserver(syncInvoiceAmount).observe(rowsRoot, { childList: true });
@@ -1672,7 +1676,6 @@
 		setNamedInput("supplier_invoice_no", draftForm.supplier_invoice_no);
 		setNamedInput("supplier_invoice_date", draftForm.supplier_invoice_date);
 		setNamedInput("expected_delivery_date", draftForm.expected_delivery_date);
-		setNamedInput("supplier_invoice_amount", draftForm.supplier_invoice_amount);
 		calculatedAmount.checked = Boolean(draftForm.calculated_amount);
 		syncInvoiceAmount();
 		setNamedInput("lr_no", draftForm.lr_no);
@@ -1731,6 +1734,8 @@
 				renderItemPicker();
 			});
 		}
+		// After the order above, which clears a calculated amount.
+		setNamedInput("supplier_invoice_amount", draftForm.supplier_invoice_amount);
 	}
 })();
 </script>

@@ -220,6 +220,19 @@ context("ASN desk", () => {
 				set_amount(1499.5);
 				set_line(0, "qty", 2);
 				amount().should("eq", 1499.5);
+
+				// A typed amount and the rates take the currency of the order picked.
+				cy.intercept("/api/method/frappe.client.get_value*", {
+					message: { currency: "USD" },
+				});
+				set_line(0, "purchase_order", "");
+				set_line(0, "purchase_order", ctx.purchase_order);
+				cy.window().its("cur_frm.doc.currency").should("eq", "USD");
+				set_line(0, "item_code", ctx.item_codes[2]);
+				line(0).should("include", { qty: 5 });
+				cy.get('.grid-row[data-idx="1"] [data-fieldname="rate"]').should("contain", "$");
+				amount().should("eq", 1499.5);
+				set_line(0, "qty", 2);
 				tick(1);
 				amount().should("eq", 1000);
 				amount_access().should("eq", "Read");
