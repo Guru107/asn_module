@@ -346,7 +346,7 @@ context("ASN desk", () => {
 
 	it("keeps a typed amount after a reload and asks before submitting it", () => {
 		cy.seed_context("asn_module.utils.cypress_helpers.seed_asn_supplier_change_context").then(
-			({ asn_name }) => {
+			({ asn_name, other_asn_name }) => {
 				const open_asn = () => {
 					cy.visit(route(`asn/${asn_name}`));
 					cy.window().its("cur_frm.doc.name", { timeout: 20000 }).should("eq", asn_name);
@@ -365,7 +365,9 @@ context("ASN desk", () => {
 					});
 					answer("Permanently Submit", ".btn-modal-primary");
 				};
-				const warning = "Calculated Amount is not ticked";
+				const calculates = (response) =>
+					cy.intercept("POST", "/api/method/*.get_invoice_amount*", response);
+				const mismatch = "does not match the calculated amount";
 
 				open_asn();
 				// The calculated amount is submitted without a question.
@@ -388,14 +390,41 @@ context("ASN desk", () => {
 				cy.window().then((win) => win.cur_frm.save());
 				cy.window().should((win) => expect(win.cur_frm.is_dirty()).to.not.be.ok);
 
+				// The same amount as the calculated one needs no question.
+				calculates({ message: { amount: 33.001 } });
+				cy.window().then((win) => win.cur_frm.script_manager.trigger("before_submit"));
+
+				calculates({ message: { amount: 5 } });
 				submit();
-				answer(warning, ".btn-modal-secondary");
+				cy.contains(".modal.show", mismatch)
+					.should("contain", "33.00")
+					.and("contain", "5.00");
+				answer(mismatch, ".btn-modal-secondary");
 				cy.get(".modal.show").should("not.exist");
 				cy.window().its("frappe.validated").should("eq", false);
 				cy.window().its("cur_frm.doc.docstatus").should("eq", 0);
 
+				// Opening another draft before the comparison is done submits neither.
+				cy.intercept(
+					"POST",
+					"/api/method/frappe.desk.form.save.savedocs*",
+					cy.spy().as("saved")
+				);
+				calculates({ delay: 3000, body: { message: { amount: 33 } } }).as("calculation");
 				submit();
-				answer(warning, ".btn-modal-primary");
+				cy.window().then((win) => {
+					win.frappe.set_route("Form", "ASN", other_asn_name);
+				});
+				cy.window().its("cur_frm.doc.name").should("eq", other_asn_name);
+				cy.wait("@calculation");
+				cy.window().its("frappe.validated").should("eq", false);
+				cy.get("@saved").should("not.have.been.called");
+				open_asn();
+
+				// Not being able to compare does not block the submit.
+				calculates({ statusCode: 500, body: { exc_type: "QueryTimeoutError" } });
+				submit();
+				answer("could not be compared", ".btn-modal-primary");
 				cy.window().its("cur_frm.doc.docstatus", { timeout: 20000 }).should("eq", 1);
 				amount().should("eq", 33);
 			}

@@ -304,8 +304,8 @@
 (() => {
 	const csrf = {{ frappe.session.csrf_token | tojson }};
 	const confirmMsg = [
-		{% if typed_over_calculation %}
-		{{ _("Calculated amount is not ticked, so the typed invoice amount of {0} will be submitted.").format(doc.get_formatted("supplier_invoice_amount")) | tojson }},
+		{% if mismatched_calculated_amount is not none %}
+		{{ _("The entered invoice amount of {0} does not match the calculated amount of {1}.").format(doc.get_formatted("supplier_invoice_amount"), frappe.format_value(mismatched_calculated_amount, doc.meta.get_field("supplier_invoice_amount"), doc)) | tojson }},
 		{% endif %}
 		{{ _("Submit this notice? Scan codes are created and the draft can no longer be edited.") | tojson }},
 	].join("\n\n");

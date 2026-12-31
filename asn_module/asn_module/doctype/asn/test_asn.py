@@ -782,21 +782,27 @@ class TestASN(IntegrationTestCase):
 		self.assertTrue(context.can_cancel_portal)
 		self.assertFalse(context.can_delete_portal)
 
-	def test_portal_warns_only_about_an_amount_typed_over_a_calculated_one(self):
-		def warns(calculated_amount, **row):
-			asn = make_test_asn()
+	def test_portal_warns_only_about_an_amount_that_differs_from_the_calculated_one(self):
+		po, _accounts = self._order_with_taxes({"rate": 9}, {"rate": 9})
+
+		def mismatch(amount, calculated_amount=0, docstatus=0, **row):
+			asn = make_test_asn(purchase_order=po, qty=4)
 			asn.name = "ASN-CONTEXT-002"
-			asn.calculated_amount = calculated_amount
+			asn.update({"calculated_amount": calculated_amount, "supplier_invoice_amount": amount})
+			asn.docstatus = docstatus
 			asn.items[0].update(row)
 			context = SimpleNamespace()
 			asn.get_context(context)
-			return context.typed_over_calculation
+			return context.mismatched_calculated_amount
 
-		self.assertTrue(warns(0, rate=10))
-		self.assertFalse(warns(1, rate=10))
+		self.assertEqual(mismatch(400), 472)
+		self.assertIsNone(mismatch(472))
+		self.assertIsNone(mismatch(400, calculated_amount=1))
+		self.assertIsNone(mismatch(400, docstatus=1))
 		# These amounts can only be typed.
-		self.assertFalse(warns(0, rate=0))
-		self.assertFalse(warns(0, purchase_order="", purchase_order_item="", subcontracting_order="SCO-1"))
+		self.assertIsNone(mismatch(400, rate=0))
+		job = {"purchase_order": "", "purchase_order_item": "", "subcontracting_order": "SCO-1"}
+		self.assertIsNone(mismatch(400, **job))
 
 	def test_make_route_keeps_detail_pages_under_asn_prefix(self):
 		asn = frappe.get_doc({"doctype": "ASN", "name": "ASN-0002"})
