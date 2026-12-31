@@ -62,22 +62,32 @@ frappe.ui.form.on("ASN", {
 	},
 
 	// Runs after the user confirms the submit.
-	before_submit(frm) {
-		if (frm.doc.calculated_amount || nothing_to_calculate(frm.doc)) {
+	async before_submit(frm) {
+		const doc = frm.doc;
+		if (doc.calculated_amount || nothing_to_calculate(doc)) {
 			return;
 		}
-		return new Promise((resolve) => {
-			frappe.confirm(
-				__(
-					"Calculated Amount is not ticked, so the typed Supplier Invoice Amount of {0} will be submitted. Do you want to continue?",
-					[format_currency(frm.doc.supplier_invoice_amount, frm.doc.currency)]
-				),
-				resolve,
-				() => {
-					frappe.validated = false;
-					resolve();
-				}
-			);
+		const { amount } = await calculate_invoice_amount(doc);
+		const digits = precision("supplier_invoice_amount", doc);
+		if (flt(amount, digits) === flt(doc.supplier_invoice_amount, digits)) {
+			return;
+		}
+		const entered = format_currency(doc.supplier_invoice_amount, doc.currency);
+		const question =
+			amount === undefined
+				? __(
+						"The entered Supplier Invoice Amount of {0} could not be compared with the calculated amount. Do you want to continue?",
+						[entered]
+				  )
+				: __(
+						"The entered Supplier Invoice Amount of {0} does not match the calculated amount of {1}. Do you want to continue?",
+						[entered, format_currency(amount, doc.currency)]
+				  );
+		await new Promise((resolve) => {
+			frappe.confirm(question, resolve, () => {
+				frappe.validated = false;
+				resolve();
+			});
 		});
 	},
 
@@ -215,38 +225,16 @@ async function set_invoice_amount(frm, amount, currency) {
 	}
 }
 
-// Shows the amount the server will save while Calculated Amount is ticked.
-function prefill_invoice_amount(frm) {
-	if (nothing_to_calculate(frm.doc)) {
-		frm.__invoice_amount_request = null;
-		if (frm.doc.calculated_amount) {
-			frm.__unticked_itself = true;
-			// The amount was for other rows.
-			frm.set_value("calculated_amount", 0);
-			set_invoice_amount(frm, 0, frm.doc.currency || "");
-		}
-		return;
-	}
-	const name = frm.doc.name;
-	const rows = (frm.doc.items || []).filter((row) => row.purchase_order_item && row.qty > 0);
-	// A box the user unticked stays unticked: ticked here means any earlier untick by the form is over.
-	if (frm.doc.calculated_amount) {
-		frm.__unticked_itself = false;
-	}
-	if (frm.__unticked_itself && rows.length) {
-		frm.__unticked_itself = false;
-		// Its handler comes back here.
-		frm.set_value("calculated_amount", 1);
-		return;
-	}
-	if (!frm.doc.calculated_amount) {
-		frm.__invoice_amount_request = null;
-		return;
-	}
-	const orders = new Set(rows.map((row) => row.purchase_order));
-	const request = new Promise((resolve) => {
+function shipped_rows(doc) {
+	return (doc.items || []).filter((row) => row.purchase_order_item && row.qty > 0);
+}
+
+// Resolves to the server's `amount` and `currency`, or without an amount when there is none.
+function calculate_invoice_amount(doc) {
+	const rows = shipped_rows(doc);
+	return new Promise((resolve) => {
 		// An ASN has one order; the save refuses more.
-		if (orders.size !== 1) {
+		if (new Set(rows.map((row) => row.purchase_order)).size !== 1) {
 			resolve({});
 			return;
 		}
@@ -261,21 +249,54 @@ function prefill_invoice_amount(frm) {
 				})),
 			},
 			callback: (r) => resolve(r.message || {}),
-			error() {
+			error: () => resolve({ failed: true }),
+		});
+	});
+}
+
+// Shows the amount the server will save while Calculated Amount is ticked.
+function prefill_invoice_amount(frm) {
+	if (nothing_to_calculate(frm.doc)) {
+		frm.__invoice_amount_request = null;
+		if (frm.doc.calculated_amount) {
+			frm.__unticked_itself = true;
+			// The amount was for other rows.
+			frm.set_value("calculated_amount", 0);
+			set_invoice_amount(frm, 0, frm.doc.currency || "");
+		}
+		return;
+	}
+	const name = frm.doc.name;
+	const rows = shipped_rows(frm.doc);
+	// A box the user unticked stays unticked: ticked here means any earlier untick by the form is over.
+	if (frm.doc.calculated_amount) {
+		frm.__unticked_itself = false;
+	}
+	if (frm.__unticked_itself && rows.length) {
+		frm.__unticked_itself = false;
+		// Its handler comes back here.
+		frm.set_value("calculated_amount", 1);
+		return;
+	}
+	if (!frm.doc.calculated_amount) {
+		frm.__invoice_amount_request = null;
+		return;
+	}
+	const request = calculate_invoice_amount(frm.doc).then(
+		async ({ amount, currency, failed }) => {
+			// Only the last edit counts, and only while its ASN is open.
+			if (frm.__invoice_amount_request !== request || frm.doc.name !== name) {
+				return;
+			}
+			if (failed) {
 				frappe.msgprint(
 					__("Could not calculate the Supplier Invoice Amount. Save to try again.")
 				);
-				// A blank amount is better than one for other rows.
-				resolve({});
-			},
-		});
-	}).then(async ({ amount, currency }) => {
-		// Only the last edit counts, and only while its ASN is open.
-		if (frm.__invoice_amount_request !== request || frm.doc.name !== name) {
-			return;
+			}
+			// A blank amount is better than one for other rows.
+			await set_invoice_amount(frm, flt(amount), currency || "");
 		}
-		await set_invoice_amount(frm, flt(amount), currency || "");
-	});
+	);
 	frm.__invoice_amount_request = request;
 }
 

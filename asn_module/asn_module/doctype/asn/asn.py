@@ -40,7 +40,7 @@ class ASN(WebsiteGenerator):
 		context.can_delete_portal = asn_eligible_for_supplier_portal_delete(self)
 		context.can_submit_portal = self.docstatus == 0
 		context.can_edit_portal = self.docstatus == 0
-		context.typed_over_calculation = not self.calculated_amount and not self._nothing_to_calculate()
+		context.mismatched_calculated_amount = self._mismatched_calculated_amount()
 
 	def make_route(self):
 		"""Keep detail pages under /asn/<name> even with an empty DocType-level route.
@@ -276,12 +276,21 @@ class ASN(WebsiteGenerator):
 				# Calculated for the earlier rows.
 				self.supplier_invoice_amount = 0
 			return
+		self.supplier_invoice_amount = self._get_calculated_amount()
+
+	def _get_calculated_amount(self) -> float:
 		lines = [row for row in self.items or [] if row.purchase_order and row.purchase_order_item]
-		self.supplier_invoice_amount = (
-			_calculate_invoice_amount(frappe.get_doc("Purchase Order", lines[0].purchase_order), lines)
-			if lines
-			else 0
-		)
+		if not lines:
+			return 0.0
+		return _calculate_invoice_amount(frappe.get_doc("Purchase Order", lines[0].purchase_order), lines)
+
+	def _mismatched_calculated_amount(self) -> float | None:
+		"""The calculated amount, when a draft's typed amount differs from it."""
+		if self.docstatus != 0 or self.calculated_amount or self._nothing_to_calculate():
+			return None
+		calculated = self._get_calculated_amount()
+		digits = self.precision("supplier_invoice_amount")
+		return calculated if flt(calculated, digits) != flt(self.supplier_invoice_amount, digits) else None
 
 	def _validate_one_order(self):
 		"""A line is one Purchase Order line or one Subcontracting Order line.

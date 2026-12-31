@@ -365,7 +365,9 @@ context("ASN desk", () => {
 					});
 					answer("Permanently Submit", ".btn-modal-primary");
 				};
-				const warning = "Calculated Amount is not ticked";
+				const calculates = (response) =>
+					cy.intercept("POST", "/api/method/*.get_invoice_amount*", response);
+				const mismatch = "does not match the calculated amount";
 
 				open_asn();
 				// The calculated amount is submitted without a question.
@@ -388,14 +390,24 @@ context("ASN desk", () => {
 				cy.window().then((win) => win.cur_frm.save());
 				cy.window().should((win) => expect(win.cur_frm.is_dirty()).to.not.be.ok);
 
+				// The same amount as the calculated one needs no question.
+				calculates({ message: { amount: 33.001 } });
+				cy.window().then((win) => win.cur_frm.script_manager.trigger("before_submit"));
+
+				calculates({ message: { amount: 5 } });
 				submit();
-				answer(warning, ".btn-modal-secondary");
+				cy.contains(".modal.show", mismatch)
+					.should("contain", "33.00")
+					.and("contain", "5.00");
+				answer(mismatch, ".btn-modal-secondary");
 				cy.get(".modal.show").should("not.exist");
 				cy.window().its("frappe.validated").should("eq", false);
 				cy.window().its("cur_frm.doc.docstatus").should("eq", 0);
 
+				// Not being able to compare does not block the submit.
+				calculates({ message: {} });
 				submit();
-				answer(warning, ".btn-modal-primary");
+				answer("could not be compared", ".btn-modal-primary");
 				cy.window().its("cur_frm.doc.docstatus", { timeout: 20000 }).should("eq", 1);
 				amount().should("eq", 33);
 			}

@@ -110,7 +110,7 @@ context("Portal draft restore when the picker hides the fully shipped PO line", 
 		};
 		submit();
 		cy.wrap(asked).should("have.been.calledOnce");
-		cy.wrap(asked).should("not.have.been.calledWithMatch", "not ticked");
+		cy.wrap(asked).should("not.have.been.calledWithMatch", "does not match");
 
 		cy.seed_context("frappe.client.set_value", {
 			doctype: "ASN",
@@ -119,7 +119,10 @@ context("Portal draft restore when the picker hides the fully shipped PO line", 
 		});
 		cy.login(seeded.portal_user, seeded.portal_password);
 		submit();
-		cy.wrap(asked).should("have.been.calledWithMatch", /not ticked.*99/);
+		cy.wrap(asked).should(
+			"have.been.calledWithMatch",
+			/99.* does not match the calculated amount of .*\d/
+		);
 	});
 
 	it("lets a Job ASN's amount be typed before any item is ticked", () => {
