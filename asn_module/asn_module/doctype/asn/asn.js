@@ -215,8 +215,9 @@ async function set_currency(frm, row) {
 	const order_field = order_field_of(row);
 	const order = row[order_field];
 	const currency = order ? await order_currency(order_field, order) : "";
-	// The row may have moved on to another order while this one was read.
+	// The row may have another order by now, or the form another ASN.
 	if (
+		frm.doc.name === row.parent &&
 		order_field_of(row) === order_field &&
 		row[order_field] === order &&
 		locals[row.doctype]?.[row.name] === row
