@@ -915,6 +915,30 @@ class TestASN(IntegrationTestCase):
 			self, asn, "ASN Scan Codes", asn.scan_code_label, kinds=("qr", "barcode")
 		)
 
+	def test_a_print_format_pointing_at_the_image_url_prints_the_image_embedded(self):
+		asn = make_test_asn()
+		asn.insert(ignore_permissions=True)
+		asn.submit()
+		asn.reload()
+		frappe.get_doc(
+			{
+				"doctype": "Print Format",
+				"name": "_Test ASN Scan Image URL",
+				"doc_type": "ASN",
+				"module": "ASN Module",
+				"standard": "No",
+				"custom_format": 1,
+				"print_format_type": "Jinja",
+				"html": '<img src="{{ frappe.utils.get_url() }}/api/method/asn_module.qr_engine.generate'
+				'.scan_image?code={{ doc.scan_code_label | urlencode }}&kind=qr">',
+			}
+		).insert(ignore_permissions=True)
+
+		html = frappe.get_print("ASN", asn.name, print_format="_Test ASN Scan Image URL")
+
+		self.assertIn(f'src="{scan_image_data_uri(asn.scan_code_label, "qr")}"', html)
+		self.assertNotIn("scan_image?", html)
+
 	def test_the_form_barcode_is_left_out_of_the_standard_print(self):
 		asn = make_test_asn()
 		asn.insert(ignore_permissions=True)

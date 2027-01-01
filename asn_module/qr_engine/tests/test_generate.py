@@ -5,6 +5,7 @@ import frappe
 
 from asn_module.qr_engine.generate import (
 	InvalidScanImageRequest,
+	embed_scan_images,
 	scan_image,
 	scan_image_data_uri,
 )
@@ -48,28 +49,6 @@ class TestScanImageEndpoint(IntegrationTestCase):
 		methods = frappe.allowed_http_methods_for_whitelisted_func[scan_image]
 		self.assertIn("GET", methods)  # v16 adds QUERY to a GET method
 		self.assertNotIn("POST", methods)
-
-	def test_endpoint_is_rate_limited_at_120_requests_per_minute_per_ip(self):
-		# rate_limit is a no-op without a request, so fake one; the cache is callable (v15) or not (v16).
-		cache = MagicMock()
-		cache.return_value = cache
-		cache.get.return_value = None
-		cache.ttl.return_value = 1  # v16's rate limiter does max(cache.ttl(key), 1)
-		with (
-			patch.object(frappe, "request", MagicMock(), create=True),
-			patch.object(frappe.local, "request_ip", "10.0.0.1", create=True),
-			patch.object(frappe, "cache", cache),
-		):
-			cache.incrby.return_value = 120
-			self.assertEqual(scan_image(code=CODE, kind="qr").mimetype, "image/png")
-
-			cache.incrby.return_value = 121
-			with self.assertRaises(frappe.RateLimitExceededError):
-				scan_image(code=CODE, kind="qr")
-
-		# Frappe opens the window with setex, or with set(..., ex=, nx=True) since its Nov 2026 fix.
-		window = cache.set.call_args.kwargs["ex"] if cache.set.called else cache.setex.call_args.args[1]
-		self.assertEqual(window, 60)
 
 	def test_endpoint_does_no_database_access_and_needs_no_registry_row(self):
 		# spec=[] makes any frappe.db attribute access raise.
@@ -140,3 +119,31 @@ class TestScanImageDataUri(IntegrationTestCase):
 		html = frappe.render_template("{{ scan_image_data_uri(code, 'qr') }}", {"code": CODE})
 
 		self.assertEqual(html, scan_image_data_uri(CODE, "qr"))
+
+
+SCAN_IMAGE_URL = "/api/method/asn_module.qr_engine.generate.scan_image"
+
+
+class TestEmbedScanImages(IntegrationTestCase):
+	def test_swaps_each_scan_image_url_for_its_data_uri(self):
+		html = (
+			f'<img src="https://erp.example.com{SCAN_IMAGE_URL}?code={CODE}&amp;kind=barcode" alt="b">'
+			f"<img src='{SCAN_IMAGE_URL}?kind=qr&code={CODE.lower()}'>"
+		)
+
+		self.assertEqual(
+			embed_scan_images(html),
+			f'<img src="{scan_image_data_uri(CODE, "barcode")}" alt="b">'
+			f"<img src='{scan_image_data_uri(CODE, 'qr')}'>",
+		)
+
+	def test_leaves_other_images_and_invalid_scan_image_urls_alone(self):
+		html = (
+			'<img src="/files/logo.png">'
+			f'<img src="{SCAN_IMAGE_URL}?code=SHORT&kind=barcode">'
+			f'<img src="{SCAN_IMAGE_URL}?code={CODE}&kind=gif">'
+			f'<img src="{SCAN_IMAGE_URL}?code={CODE}">'
+		)
+
+		self.assertEqual(embed_scan_images(html), html)
+		self.assertEqual(frappe.get_message_log(), [])

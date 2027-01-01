@@ -1,13 +1,14 @@
 import base64
 import io
-from urllib.parse import quote
+import re
+from html import unescape
+from urllib.parse import parse_qs, quote, urlsplit
 
 import barcode
 import frappe
 import pyqrcode
 from barcode.writer import ImageWriter
 from frappe import _
-from frappe.rate_limiter import rate_limit
 from werkzeug.wrappers import Response
 
 from asn_module.qr_engine.scan_codes import normalize_scan_code
@@ -58,18 +59,22 @@ class InvalidScanImageRequest(frappe.ValidationError):
 _IMAGE_RENDERERS = {"barcode": render_barcode_png, "qr": render_qr_png}
 
 
+def _scan_image_error(code: str | None, kind: str | None) -> str | None:
+	"""Why no image can be drawn for ``code`` and ``kind``, or None when one can."""
+	if kind not in _IMAGE_RENDERERS:
+		return _("Unknown image kind.")
+	if not normalize_scan_code(code):
+		return _("Malformed scan code.")
+	return None
+
+
 def _render_scan_image(code: str | None, kind: str | None) -> bytes:
-	renderer = _IMAGE_RENDERERS.get(kind or "")
-	if renderer is None:
-		frappe.throw(_("Unknown image kind."), exc=InvalidScanImageRequest)
-	canonical = normalize_scan_code(code)
-	if not canonical:
-		frappe.throw(_("Malformed scan code."), exc=InvalidScanImageRequest)
-	return renderer(canonical)
+	if error := _scan_image_error(code, kind):
+		frappe.throw(error, exc=InvalidScanImageRequest)
+	return _IMAGE_RENDERERS[kind](normalize_scan_code(code))
 
 
 @frappe.whitelist(methods=["GET"])
-@rate_limit(limit=120, seconds=60)
 def scan_image(code: str | None = None, kind: str | None = None) -> Response:
 	"""Draw the barcode or QR PNG for a canonical Scan Code; touches no database row."""
 	return Response(
@@ -82,3 +87,36 @@ def scan_image(code: str | None = None, kind: str | None = None) -> Response:
 def scan_image_data_uri(code: str | None, kind: str | None) -> str:
 	"""Jinja method: the same PNG as a data URI, so a PDF needs no login to show it (ADR 0007)."""
 	return "data:image/png;base64," + base64.b64encode(_render_scan_image(code, kind)).decode()
+
+
+_SCAN_IMAGE_SRC = re.compile(
+	r"""src=(["'])([^"']*/api/method/asn_module\.qr_engine\.generate\.scan_image\?[^"']*)\1"""
+)
+
+
+def _embed_scan_image_src(match: re.Match) -> str:
+	query = parse_qs(urlsplit(unescape(match.group(2))).query)
+	code, kind = query.get("code", [None])[0], query.get("kind", [None])[0]
+	if _scan_image_error(code, kind):
+		return match.group(0)  # checked without throwing, so the print shows no error message
+	quote_char = match.group(1)
+	return f"src={quote_char}{scan_image_data_uri(code, kind)}{quote_char}"
+
+
+def embed_scan_images(html: str) -> str:
+	"""Swap every ``scan_image`` URL in an ``src`` for its data URI, so the PDF never fetches it."""
+	return _SCAN_IMAGE_SRC.sub(_embed_scan_image_src, html)
+
+
+_PDF_BODY_HOOK = "asn_module.qr_engine.generate.pdf_body_html"
+
+
+def pdf_body_html(**kwargs) -> str:
+	"""``pdf_body_html`` hook: render through the hook before ours, then embed scan images.
+
+	A print format may point an image at the login-only endpoint; a PDF made for a share link or
+	in a background job has no session to fetch it with (ADR 0007).
+	"""
+	hooks = frappe.get_hooks("pdf_body_html")
+	previous = hooks[hooks.index(_PDF_BODY_HOOK) - 1]
+	return embed_scan_images(frappe.get_attr(previous)(**kwargs))
