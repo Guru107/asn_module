@@ -1,13 +1,14 @@
-import base64
+from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
+from urllib.parse import urlsplit
 
 import frappe
+from frappe.utils.verified_command import get_signed_params
 
 from asn_module.qr_engine.generate import (
 	InvalidScanImageRequest,
-	embed_scan_images,
 	scan_image,
-	scan_image_data_uri,
+	scan_image_url,
 )
 from asn_module.tests.compat import IntegrationTestCase
 
@@ -36,16 +37,26 @@ class TestScanImageEndpoint(IntegrationTestCase):
 				scan_image(code=code, kind=kind)
 			self.assertEqual(ctx.exception.http_status_code, 400)
 
-	def test_guest_is_refused_and_a_logged_in_user_gets_a_png(self):
+	def test_a_guest_gets_the_png_only_with_a_url_this_site_signed(self):
 		self.addCleanup(frappe.set_user, frappe.session.user)
-
 		frappe.set_user("Guest")
-		with self.assertRaises(frappe.PermissionError):
-			frappe.is_whitelisted(scan_image)
+		signed = urlsplit(scan_image_url(CODE, "barcode")).query
 
-		frappe.set_user("Administrator")
-		frappe.is_whitelisted(scan_image)
-		self.assertTrue(scan_image(code=CODE, kind="qr").data.startswith(PNG_MAGIC))
+		for query_string, kind in (
+			(f"code={CODE}&kind=barcode", "barcode"),
+			(signed.replace("kind=barcode", "kind=qr"), "qr"),
+			(f"{signed}&kind=barcode", "barcode"),
+			(signed[:-1], "barcode"),
+		):
+			with _request(query_string), self.assertRaises(frappe.PermissionError):
+				scan_image(code=CODE, kind=kind)
+
+		with _request(signed):
+			self.assertTrue(scan_image(code=CODE, kind="barcode").data.startswith(PNG_MAGIC))
+
+	def test_a_logged_in_user_needs_no_signature_and_only_get_is_allowed(self):
+		with _request(f"code={CODE}&kind=barcode"):
+			self.assertTrue(scan_image(code=CODE, kind="barcode").data.startswith(PNG_MAGIC))
 		methods = frappe.allowed_http_methods_for_whitelisted_func[scan_image]
 		self.assertIn("GET", methods)  # v16 adds QUERY to a GET method
 		self.assertNotIn("POST", methods)
@@ -99,51 +110,34 @@ class TestScanImageEndpoint(IntegrationTestCase):
 		self.assertEqual(mock_barcode.get.call_args.args[:2], ("code128", CODE))
 
 
-class TestScanImageDataUri(IntegrationTestCase):
-	def test_returns_the_endpoint_png_as_a_data_uri_for_each_kind(self):
-		for kind in ("barcode", "qr"):
-			uri = scan_image_data_uri(CODE, kind)
+class TestScanImageUrl(IntegrationTestCase):
+	def test_returns_the_absolute_url_signed_for_the_canonical_code(self):
+		with patch(
+			"asn_module.qr_engine.generate.frappe.utils.get_url", return_value="https://erp.example.com/"
+		):
+			url = scan_image_url(CODE.lower(), "barcode")
 
-			prefix = "data:image/png;base64,"
-			self.assertTrue(uri.startswith(prefix))
-			self.assertEqual(
-				base64.b64decode(uri.removeprefix(prefix)), scan_image(code=CODE, kind=kind).data
-			)
+		query = get_signed_params({"code": CODE, "kind": "barcode"})
+		self.assertEqual(
+			url, f"https://erp.example.com/api/method/asn_module.qr_engine.generate.scan_image?{query}"
+		)
 
 	def test_malformed_code_or_unknown_kind_raises(self):
 		for code, kind in (("SHORT", "qr"), (None, "barcode"), (CODE, "gif"), (CODE, None)):
 			with self.assertRaises(InvalidScanImageRequest):
-				scan_image_data_uri(code, kind)
+				scan_image_url(code, kind)
 
 	def test_is_callable_from_a_jinja_template(self):
-		html = frappe.render_template("{{ scan_image_data_uri(code, 'qr') }}", {"code": CODE})
+		html = frappe.render_template("{{ scan_image_url(code, 'qr') }}", {"code": CODE})
 
-		self.assertEqual(html, scan_image_data_uri(CODE, "qr"))
-
-
-SCAN_IMAGE_URL = "/api/method/asn_module.qr_engine.generate.scan_image"
+		self.assertEqual(html, scan_image_url(CODE, "qr"))
 
 
-class TestEmbedScanImages(IntegrationTestCase):
-	def test_swaps_each_scan_image_url_for_its_data_uri(self):
-		html = (
-			f'<img src="https://erp.example.com{SCAN_IMAGE_URL}?code={CODE}&amp;kind=barcode" alt="b">'
-			f"<img src='{SCAN_IMAGE_URL}?kind=qr&code={CODE.lower()}'>"
-		)
+def _request(query_string: str):
+	"""A fake request carrying only ``query_string``, which the signature is checked against.
 
-		self.assertEqual(
-			embed_scan_images(html),
-			f'<img src="{scan_image_data_uri(CODE, "barcode")}" alt="b">'
-			f"<img src='{scan_image_data_uri(CODE, 'qr')}'>",
-		)
-
-	def test_leaves_other_images_and_invalid_scan_image_urls_alone(self):
-		html = (
-			'<img src="/files/logo.png">'
-			f'<img src="{SCAN_IMAGE_URL}?code=SHORT&kind=barcode">'
-			f'<img src="{SCAN_IMAGE_URL}?code={CODE}&kind=gif">'
-			f'<img src="{SCAN_IMAGE_URL}?code={CODE}">'
-		)
-
-		self.assertEqual(embed_scan_images(html), html)
-		self.assertEqual(frappe.get_message_log(), [])
+	It has no host, so only the barcode, which needs no site URL, can be drawn under it.
+	"""
+	return patch.object(
+		frappe.local, "request", SimpleNamespace(query_string=query_string.encode()), create=True
+	)

@@ -14,7 +14,7 @@ from asn_module.asn_module.doctype.asn.asn import (
 	get_subcontracting_order_items,
 )
 from asn_module.handlers.utils import fill_custom_fiscal_year
-from asn_module.qr_engine.generate import scan_image_data_uri
+from asn_module.qr_engine.generate import scan_image_url
 from asn_module.qr_engine.scan_codes import normalize_scan_code
 from asn_module.templates.pages.asn_new_services import (
 	ParsedBulkRow,
@@ -210,7 +210,7 @@ def _normalize_po_dates_for_active_fiscal_year(
 	)
 
 
-def assert_print_embeds_scan_images(
+def assert_print_draws_scan_images(
 	test: IntegrationTestCase,
 	doc: Document,
 	print_format: str,
@@ -220,8 +220,7 @@ def assert_print_embeds_scan_images(
 	frappe.reload_doc("asn_module", "print_format", frappe.scrub(print_format))
 	html = unescape(frappe.get_print(doc.doctype, doc.name, print_format=print_format))
 	for kind in kinds:
-		test.assertIn(f'src="{scan_image_data_uri(code, kind)}"', html)
-	test.assertNotIn("scan_image?", html)
+		test.assertIn(f'src="{scan_image_url(code, kind)}"', html)
 
 
 def make_test_asn(*, purchase_order=None, supplier=None, supplier_invoice_no=None, qty=1):
@@ -911,33 +910,9 @@ class TestASN(IntegrationTestCase):
 		asn.submit()
 		asn.reload()
 
-		assert_print_embeds_scan_images(
+		assert_print_draws_scan_images(
 			self, asn, "ASN Scan Codes", asn.scan_code_label, kinds=("qr", "barcode")
 		)
-
-	def test_a_print_format_pointing_at_the_image_url_prints_the_image_embedded(self):
-		asn = make_test_asn()
-		asn.insert(ignore_permissions=True)
-		asn.submit()
-		asn.reload()
-		frappe.get_doc(
-			{
-				"doctype": "Print Format",
-				"name": "_Test ASN Scan Image URL",
-				"doc_type": "ASN",
-				"module": "ASN Module",
-				"standard": "No",
-				"custom_format": 1,
-				"print_format_type": "Jinja",
-				"html": '<img src="{{ frappe.utils.get_url() }}/api/method/asn_module.qr_engine.generate'
-				'.scan_image?code={{ doc.scan_code_label | urlencode }}&kind=qr">',
-			}
-		).insert(ignore_permissions=True)
-
-		html = frappe.get_print("ASN", asn.name, print_format="_Test ASN Scan Image URL")
-
-		self.assertIn(f'src="{scan_image_data_uri(asn.scan_code_label, "qr")}"', html)
-		self.assertNotIn("scan_image?", html)
 
 	def test_the_form_barcode_is_left_out_of_the_standard_print(self):
 		asn = make_test_asn()

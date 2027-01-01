@@ -1,14 +1,13 @@
-import base64
+import hmac
 import io
-import re
-from html import unescape
-from urllib.parse import parse_qs, quote, urlsplit
+from urllib.parse import quote
 
 import barcode
 import frappe
 import pyqrcode
 from barcode.writer import ImageWriter
 from frappe import _
+from frappe.utils.verified_command import get_signed_params
 from werkzeug.wrappers import Response
 
 from asn_module.qr_engine.scan_codes import normalize_scan_code
@@ -59,64 +58,42 @@ class InvalidScanImageRequest(frappe.ValidationError):
 _IMAGE_RENDERERS = {"barcode": render_barcode_png, "qr": render_qr_png}
 
 
-def _scan_image_error(code: str | None, kind: str | None) -> str | None:
-	"""Why no image can be drawn for ``code`` and ``kind``, or None when one can."""
+SCAN_IMAGE_PATH = "/api/method/asn_module.qr_engine.generate.scan_image"
+
+
+def _canonical_code(code: str | None, kind: str | None) -> str:
 	if kind not in _IMAGE_RENDERERS:
-		return _("Unknown image kind.")
-	if not normalize_scan_code(code):
-		return _("Malformed scan code.")
-	return None
+		frappe.throw(_("Unknown image kind."), exc=InvalidScanImageRequest)
+	canonical = normalize_scan_code(code)
+	if not canonical:
+		frappe.throw(_("Malformed scan code."), exc=InvalidScanImageRequest)
+	return canonical
 
 
-def _render_scan_image(code: str | None, kind: str | None) -> bytes:
-	if error := _scan_image_error(code, kind):
-		frappe.throw(error, exc=InvalidScanImageRequest)
-	return _IMAGE_RENDERERS[kind](normalize_scan_code(code))
+def _has_valid_signature(code: str | None, kind: str | None) -> bool:
+	# Checked against the raw query string, not form_dict, so no extra or merged parameter gets in.
+	request = getattr(frappe.local, "request", None)
+	query_string = getattr(request, "query_string", b"") or b""
+	if not (code and kind):
+		return False
+	return hmac.compare_digest(get_signed_params({"code": code, "kind": kind}).encode(), query_string)
 
 
-@frappe.whitelist(methods=["GET"])
+# nosemgrep: frappe-semgrep-rules.rules.security.guest-whitelisted-method -- a Guest needs a URL signed by this site, ADR 0007
+@frappe.whitelist(allow_guest=True, methods=["GET"])
 def scan_image(code: str | None = None, kind: str | None = None) -> Response:
 	"""Draw the barcode or QR PNG for a canonical Scan Code; touches no database row."""
+	if frappe.session.user == "Guest" and not _has_valid_signature(code, kind):
+		frappe.throw(_("Log in, or use a scan image URL signed by this site."), frappe.PermissionError)
+	canonical = _canonical_code(code, kind)
 	return Response(
-		_render_scan_image(code, kind),
+		_IMAGE_RENDERERS[kind](canonical),
 		mimetype="image/png",
 		headers={"Cache-Control": "private, max-age=31536000, immutable"},
 	)
 
 
-def scan_image_data_uri(code: str | None, kind: str | None) -> str:
-	"""Jinja method: the same PNG as a data URI, so a PDF needs no login to show it (ADR 0007)."""
-	return "data:image/png;base64," + base64.b64encode(_render_scan_image(code, kind)).decode()
-
-
-_SCAN_IMAGE_SRC = re.compile(
-	r"""src=(["'])([^"']*/api/method/asn_module\.qr_engine\.generate\.scan_image\?[^"']*)\1"""
-)
-
-
-def _embed_scan_image_src(match: re.Match) -> str:
-	query = parse_qs(urlsplit(unescape(match.group(2))).query)
-	code, kind = query.get("code", [None])[0], query.get("kind", [None])[0]
-	if _scan_image_error(code, kind):
-		return match.group(0)  # checked without throwing, so the print shows no error message
-	quote_char = match.group(1)
-	return f"src={quote_char}{scan_image_data_uri(code, kind)}{quote_char}"
-
-
-def embed_scan_images(html: str) -> str:
-	"""Swap every ``scan_image`` URL in an ``src`` for its data URI, so the PDF never fetches it."""
-	return _SCAN_IMAGE_SRC.sub(_embed_scan_image_src, html)
-
-
-_PDF_BODY_HOOK = "asn_module.qr_engine.generate.pdf_body_html"
-
-
-def pdf_body_html(**kwargs) -> str:
-	"""``pdf_body_html`` hook: render through the hook before ours, then embed scan images.
-
-	A print format may point an image at the login-only endpoint; a PDF made for a share link or
-	in a background job has no session to fetch it with (ADR 0007).
-	"""
-	hooks = frappe.get_hooks("pdf_body_html")
-	previous = hooks[hooks.index(_PDF_BODY_HOOK) - 1]
-	return embed_scan_images(frappe.get_attr(previous)(**kwargs))
+def scan_image_url(code: str | None, kind: str | None) -> str:
+	"""Jinja method: the absolute ``scan_image`` URL, signed so a PDF made without a session can load it."""
+	query = get_signed_params({"code": _canonical_code(code, kind), "kind": kind})
+	return f"{frappe.utils.get_url().rstrip('/')}{SCAN_IMAGE_PATH}?{query}"

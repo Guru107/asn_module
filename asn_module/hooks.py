@@ -94,10 +94,7 @@ portal_menu_items = [
 # ----------
 
 # add methods and filters to jinja environment
-jinja = {"methods": ["asn_module.qr_engine.generate.scan_image_data_uri"]}
-
-# Embeds scan_image URLs in printed HTML, so PDFs made without a session still show them.
-pdf_body_html = "asn_module.qr_engine.generate.pdf_body_html"
+jinja = {"methods": ["asn_module.qr_engine.generate.scan_image_url"]}
 
 # Installation
 # ------------
