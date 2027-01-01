@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+from datetime import date
 from importlib import import_module
 from typing import TYPE_CHECKING
 from unittest.mock import patch
@@ -60,12 +61,18 @@ def _get_erpnext_before_tests() -> Callable[[], None] | None:
 	return before_tests if callable(before_tests) else None
 
 
+def _fiscal_year_bounds(on: date) -> tuple[str, str]:
+	"""The April-March fiscal year that contains ``on``; January to March belong to the previous year's."""
+	start_year = on.year if on.month >= 4 else on.year - 1
+	return f"{start_year}-04-01", f"{start_year + 1}-03-31"
+
+
 def _bootstrap_erpnext_defaults_without_hook() -> None:
 	if not frappe.db.exists("Company", {}):
 		from frappe.desk.page.setup_wizard.setup_wizard import setup_complete
 		from frappe.utils import now_datetime
 
-		current_year = now_datetime().year
+		fy_start_date, fy_end_date = _fiscal_year_bounds(now_datetime().date())
 		setup_complete(
 			{
 				"currency": "INR",
@@ -75,8 +82,8 @@ def _bootstrap_erpnext_defaults_without_hook() -> None:
 				"company_abbr": TEST_COMPANY_ABBR,
 				"industry": "Manufacturing",
 				"country": "India",
-				"fy_start_date": f"{current_year}-04-01",
-				"fy_end_date": f"{current_year + 1}-03-31",
+				"fy_start_date": fy_start_date,
+				"fy_end_date": fy_end_date,
 				"language": "english",
 				"company_tagline": "Testing",
 				"email": "test@asn-module.local",
