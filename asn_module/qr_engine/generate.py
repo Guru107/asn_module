@@ -1,3 +1,4 @@
+import base64
 import io
 from urllib.parse import quote
 
@@ -57,20 +58,27 @@ class InvalidScanImageRequest(frappe.ValidationError):
 _IMAGE_RENDERERS = {"barcode": render_barcode_png, "qr": render_qr_png}
 
 
-# nosemgrep: frappe-semgrep-rules.rules.security.guest-whitelisted-method -- public by design, ADR 0004
-@frappe.whitelist(allow_guest=True)
-@rate_limit(limit=120, seconds=60)
-def scan_image(code: str | None = None, kind: str | None = None) -> Response:
-	"""Draw the barcode or QR PNG for a canonical Scan Code; touches no database row."""
+def _render_scan_image(code: str | None, kind: str | None) -> bytes:
 	renderer = _IMAGE_RENDERERS.get(kind or "")
 	if renderer is None:
 		frappe.throw(_("Unknown image kind."), exc=InvalidScanImageRequest)
 	canonical = normalize_scan_code(code)
 	if not canonical:
 		frappe.throw(_("Malformed scan code."), exc=InvalidScanImageRequest)
+	return renderer(canonical)
 
+
+@frappe.whitelist(methods=["GET"])
+@rate_limit(limit=120, seconds=60)
+def scan_image(code: str | None = None, kind: str | None = None) -> Response:
+	"""Draw the barcode or QR PNG for a canonical Scan Code; touches no database row."""
 	return Response(
-		renderer(canonical),
+		_render_scan_image(code, kind),
 		mimetype="image/png",
-		headers={"Cache-Control": "public, max-age=31536000, immutable"},
+		headers={"Cache-Control": "private, max-age=31536000, immutable"},
 	)
+
+
+def scan_image_data_uri(code: str | None, kind: str | None) -> str:
+	"""Jinja method: the same PNG as a data URI, so a PDF needs no login to show it (ADR 0007)."""
+	return "data:image/png;base64," + base64.b64encode(_render_scan_image(code, kind)).decode()

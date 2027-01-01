@@ -41,6 +41,7 @@ from asn_module.handlers.tests.test_subcontracting import (
 )
 from asn_module.handlers.utils import fill_custom_fiscal_year
 from asn_module.qr_engine.dispatch import dispatch
+from asn_module.qr_engine.generate import scan_image_data_uri
 from asn_module.qr_engine.scan_codes import get_or_create_scan_code
 from asn_module.setup_actions import ACTIONS, get_action
 from asn_module.templates.pages.asn_new_services import create_job_asn_for_supplier
@@ -112,7 +113,8 @@ def _attached_file_names(doctype, name):
 def _assert_print_draws_barcode(test, doctype, name, print_format, code):
 	frappe.reload_doc("asn_module", "print_format", frappe.scrub(print_format))
 	html = unescape(frappe.get_print(doctype, name, print_format=print_format))
-	test.assertIn(f"/api/method/asn_module.qr_engine.generate.scan_image?code={code}&kind=barcode", html)
+	test.assertIn(f'src="{scan_image_data_uri(code, "barcode")}"', html)
+	test.assertNotIn("scan_image?", html)
 
 
 def _scan_code_for(action, doctype, name):

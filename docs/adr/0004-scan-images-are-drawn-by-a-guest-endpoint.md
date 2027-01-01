@@ -1,3 +1,7 @@
+---
+status: superseded by ADR-0007
+---
+
 # Scan images are drawn by a guest endpoint
 
 The barcode and QR are a pure function of a Scan Code, yet every submit used to save them as File attachments, and a supplier who wanted the ASN barcode on their own invoice template could only get it from the attachment. A document now stores only its Scan Code, and one whitelisted, guest-accessible method in the QR engine draws the image on demand from a code and a kind (barcode or QR). A print format or a supplier's template points an image tag at it. The method checks only that the code is canonical, with no database lookup, so it stays cheap and needs no registry row. It returns a PNG with an immutable one-year public cache header, is rate limited at 120 requests a minute per IP, and answers a malformed code or unknown kind with a 400. The QR encodes the site's dispatch URL for the code; dispatch itself is unchanged and still validates the registry row.

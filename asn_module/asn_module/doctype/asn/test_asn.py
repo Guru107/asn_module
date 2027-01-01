@@ -13,6 +13,7 @@ from asn_module.asn_module.doctype.asn.asn import (
 	get_subcontracting_order_items,
 )
 from asn_module.handlers.utils import fill_custom_fiscal_year
+from asn_module.qr_engine.generate import scan_image_data_uri
 from asn_module.qr_engine.scan_codes import normalize_scan_code
 from asn_module.templates.pages.asn_new_services import (
 	ParsedBulkRow,
@@ -898,9 +899,9 @@ class TestASN(IntegrationTestCase):
 
 		html = unescape(frappe.get_print("ASN", asn.name, print_format="ASN Scan Codes"))
 
-		url = f"/api/method/asn_module.qr_engine.generate.scan_image?code={asn.scan_code_label}"
-		self.assertIn(f"{url}&kind=qr", html)
-		self.assertIn(f"{url}&kind=barcode", html)
+		self.assertIn(f'src="{scan_image_data_uri(asn.scan_code_label, "qr")}"', html)
+		self.assertIn(f'src="{scan_image_data_uri(asn.scan_code_label, "barcode")}"', html)
+		self.assertNotIn("scan_image?", html)
 
 	def test_the_form_barcode_is_left_out_of_the_standard_print(self):
 		asn = make_test_asn()
