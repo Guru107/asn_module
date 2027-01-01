@@ -9,7 +9,6 @@ does (``db.set_value``), because their ERPNext submit paths carry stock rules
 this module does not own; the submit hooks are exercised directly.
 """
 
-from html import unescape
 from types import SimpleNamespace
 from unittest.mock import patch
 
@@ -17,6 +16,7 @@ import frappe
 from frappe.utils import flt, today
 
 from asn_module.asn_module.doctype.asn.test_asn import (
+	assert_print_draws_scan_images,
 	create_purchase_order,
 	make_test_asn,
 )
@@ -107,12 +107,6 @@ def _attached_file_names(doctype, name):
 		{"attached_to_doctype": doctype, "attached_to_name": name},
 		pluck="file_name",
 	)
-
-
-def _assert_print_draws_barcode(test, doctype, name, print_format, code):
-	frappe.reload_doc("asn_module", "print_format", frappe.scrub(print_format))
-	html = unescape(frappe.get_print(doctype, name, print_format=print_format))
-	test.assertIn(f"/api/method/asn_module.qr_engine.generate.scan_image?code={code}&kind=barcode", html)
 
 
 def _scan_code_for(action, doctype, name):
@@ -221,7 +215,7 @@ class TestGatePassScanChain(IntegrationTestCase):
 		self.assertTrue(code)
 		self.assertEqual(frappe.db.get_value("Gate Pass", gate_pass.name, "scan_code"), code)
 		self.assertEqual(_attached_file_names("Gate Pass", gate_pass.name), [])
-		_assert_print_draws_barcode(self, "Gate Pass", gate_pass.name, "Gate Pass Scan Code", code)
+		assert_print_draws_scan_images(self, gate_pass, "Gate Pass Scan Code", code)
 
 	def test_a_doctype_without_the_scan_code_field_submits_without_a_code(self):
 		with with_gate_pass_mode(), integration_user_context():
@@ -434,9 +428,7 @@ class TestSubcontractingReceiptScanChain(IntegrationTestCase):
 		self.assertTrue(code)
 		self.assertEqual(frappe.db.get_value("Subcontracting Receipt", scr.name, "scan_code"), code)
 		self.assertEqual(_attached_file_names("Subcontracting Receipt", scr.name), [])
-		_assert_print_draws_barcode(
-			self, "Subcontracting Receipt", scr.name, "Subcontracting Receipt Scan Code", code
-		)
+		assert_print_draws_scan_images(self, scr, "Subcontracting Receipt Scan Code", code)
 
 	def test_a_return_subcontracting_receipt_stores_no_code(self):
 		with patch_subcontracting_incoming_rate(5):
@@ -617,4 +609,4 @@ class TestUnlinkedReceiptGetsInvoiceCode(IntegrationTestCase):
 		self.assertTrue(code, "an unlinked receipt carries the invoice code")
 		self.assertEqual(frappe.db.get_value("Purchase Receipt", pr.name, "scan_code"), code)
 		self.assertEqual(_attached_file_names("Purchase Receipt", pr.name), [])
-		_assert_print_draws_barcode(self, "Purchase Receipt", pr.name, "Purchase Receipt Scan Code", code)
+		assert_print_draws_scan_images(self, pr, "Purchase Receipt Scan Code", code)

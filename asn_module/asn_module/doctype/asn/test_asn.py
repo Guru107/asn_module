@@ -5,6 +5,7 @@ from types import SimpleNamespace
 from unittest.mock import call, patch
 
 import frappe
+from frappe.model.document import Document
 from frappe.utils import add_days, flt, nowdate, today
 
 from asn_module.asn_module.doctype.asn.asn import (
@@ -13,6 +14,7 @@ from asn_module.asn_module.doctype.asn.asn import (
 	get_subcontracting_order_items,
 )
 from asn_module.handlers.utils import fill_custom_fiscal_year
+from asn_module.qr_engine.generate import scan_image_src
 from asn_module.qr_engine.scan_codes import normalize_scan_code
 from asn_module.templates.pages.asn_new_services import (
 	ParsedBulkRow,
@@ -206,6 +208,20 @@ def _normalize_po_dates_for_active_fiscal_year(
 		normalized_schedule_date,
 		normalized_item_schedule_date,
 	)
+
+
+def assert_print_draws_scan_images(
+	test: IntegrationTestCase,
+	doc: Document,
+	print_format: str,
+	code: str,
+	kinds: tuple[str, ...] = ("barcode",),
+) -> None:
+	frappe.reload_doc("asn_module", "print_format", frappe.scrub(print_format))
+	html = unescape(frappe.get_print(doc.doctype, doc.name, print_format=print_format))
+	for kind in kinds:
+		test.assertIn(f'src="{scan_image_src(code, kind)}"', html)
+	test.assertNotIn("scan_image?", html)
 
 
 def make_test_asn(*, purchase_order=None, supplier=None, supplier_invoice_no=None, qty=1):
@@ -890,17 +906,14 @@ class TestASN(IntegrationTestCase):
 		self.assertFalse(frappe.get_meta("ASN").has_field("barcode"))
 
 	def test_print_format_draws_both_images_from_the_scan_code_label(self):
-		frappe.reload_doc("asn_module", "print_format", "asn_scan_codes")
 		asn = make_test_asn()
 		asn.insert(ignore_permissions=True)
 		asn.submit()
 		asn.reload()
 
-		html = unescape(frappe.get_print("ASN", asn.name, print_format="ASN Scan Codes"))
-
-		url = f"/api/method/asn_module.qr_engine.generate.scan_image?code={asn.scan_code_label}"
-		self.assertIn(f"{url}&kind=qr", html)
-		self.assertIn(f"{url}&kind=barcode", html)
+		assert_print_draws_scan_images(
+			self, asn, "ASN Scan Codes", asn.scan_code_label, kinds=("qr", "barcode")
+		)
 
 	def test_the_form_barcode_is_left_out_of_the_standard_print(self):
 		asn = make_test_asn()

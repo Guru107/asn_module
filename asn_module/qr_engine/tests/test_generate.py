@@ -1,3 +1,4 @@
+import base64
 from unittest.mock import MagicMock, patch
 
 import frappe
@@ -5,6 +6,7 @@ import frappe
 from asn_module.qr_engine.generate import (
 	InvalidScanImageRequest,
 	scan_image,
+	scan_image_src,
 )
 from asn_module.tests.compat import IntegrationTestCase
 
@@ -13,13 +15,13 @@ CODE = "ABCDEFGH23456789"
 
 
 class TestScanImageEndpoint(IntegrationTestCase):
-	def test_canonical_code_returns_png_for_each_kind_with_immutable_cache(self):
+	def test_canonical_code_returns_png_for_each_kind_with_private_immutable_cache(self):
 		for kind in ("barcode", "qr"):
 			response = scan_image(code=CODE, kind=kind)
 
 			self.assertEqual(response.mimetype, "image/png")
 			self.assertTrue(response.data.startswith(PNG_MAGIC))
-			self.assertEqual(response.headers["Cache-Control"], "public, max-age=31536000, immutable")
+			self.assertEqual(response.headers["Cache-Control"], "private, max-age=31536000, immutable")
 
 	def test_malformed_code_or_unknown_kind_is_a_400(self):
 		for code, kind in (
@@ -33,30 +35,19 @@ class TestScanImageEndpoint(IntegrationTestCase):
 				scan_image(code=code, kind=kind)
 			self.assertEqual(ctx.exception.http_status_code, 400)
 
-	def test_endpoint_is_guest_whitelisted(self):
-		self.assertIn(scan_image, frappe.guest_methods)
+	def test_a_guest_is_refused_and_a_logged_in_user_gets_the_png_by_get(self):
+		self.addCleanup(frappe.set_user, frappe.session.user)
 
-	def test_endpoint_is_rate_limited_at_120_requests_per_minute_per_ip(self):
-		# rate_limit is a no-op without a request, so fake one; the cache is callable (v15) or not (v16).
-		cache = MagicMock()
-		cache.return_value = cache
-		cache.get.return_value = None
-		cache.ttl.return_value = 1  # v16's rate limiter does max(cache.ttl(key), 1)
-		with (
-			patch.object(frappe, "request", MagicMock(), create=True),
-			patch.object(frappe.local, "request_ip", "10.0.0.1", create=True),
-			patch.object(frappe, "cache", cache),
-		):
-			cache.incrby.return_value = 120
-			self.assertEqual(scan_image(code=CODE, kind="qr").mimetype, "image/png")
+		frappe.set_user("Guest")
+		with self.assertRaises(frappe.PermissionError):
+			frappe.is_whitelisted(scan_image)
 
-			cache.incrby.return_value = 121
-			with self.assertRaises(frappe.RateLimitExceededError):
-				scan_image(code=CODE, kind="qr")
-
-		# Frappe opens the window with setex, or with set(..., ex=, nx=True) since its Nov 2026 fix.
-		window = cache.set.call_args.kwargs["ex"] if cache.set.called else cache.setex.call_args.args[1]
-		self.assertEqual(window, 60)
+		frappe.set_user("Administrator")
+		frappe.is_whitelisted(scan_image)
+		self.assertTrue(scan_image(code=CODE, kind="qr").data.startswith(PNG_MAGIC))
+		methods = frappe.allowed_http_methods_for_whitelisted_func[scan_image]
+		self.assertIn("GET", methods)  # v16 adds QUERY to a GET method
+		self.assertNotIn("POST", methods)
 
 	def test_endpoint_does_no_database_access_and_needs_no_registry_row(self):
 		# spec=[] makes any frappe.db attribute access raise.
@@ -105,3 +96,25 @@ class TestScanImageEndpoint(IntegrationTestCase):
 			scan_image(code=CODE.lower(), kind="barcode")
 
 		self.assertEqual(mock_barcode.get.call_args.args[:2], ("code128", CODE))
+
+
+class TestScanImageSrc(IntegrationTestCase):
+	def test_returns_the_endpoint_png_as_a_data_uri_for_each_kind(self):
+		prefix = "data:image/png;base64,"
+		for kind in ("barcode", "qr"):
+			src = scan_image_src(CODE.lower(), kind)
+
+			self.assertTrue(src.startswith(prefix))
+			self.assertEqual(
+				base64.b64decode(src.removeprefix(prefix)), scan_image(code=CODE, kind=kind).data
+			)
+
+	def test_malformed_code_or_unknown_kind_raises(self):
+		for code, kind in (("SHORT", "qr"), (None, "barcode"), (CODE, "gif"), (CODE, None)):
+			with self.assertRaises(InvalidScanImageRequest):
+				scan_image_src(code, kind)
+
+	def test_is_callable_from_a_jinja_template(self):
+		html = frappe.render_template("{{ scan_image_src(code, 'qr') }}", {"code": CODE})
+
+		self.assertEqual(html, scan_image_src(CODE, "qr"))
