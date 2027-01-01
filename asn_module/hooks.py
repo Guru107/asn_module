@@ -94,7 +94,7 @@ portal_menu_items = [
 # ----------
 
 # add methods and filters to jinja environment
-jinja = {"methods": ["asn_module.qr_engine.generate.scan_image_url"]}
+jinja = {"methods": ["asn_module.qr_engine.generate.scan_image_src"]}
 
 # Installation
 # ------------

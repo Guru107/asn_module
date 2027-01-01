@@ -1,4 +1,4 @@
-import hmac
+import base64
 import io
 from urllib.parse import quote
 
@@ -7,7 +7,6 @@ import frappe
 import pyqrcode
 from barcode.writer import ImageWriter
 from frappe import _
-from frappe.utils.verified_command import get_signed_params
 from werkzeug.wrappers import Response
 
 from asn_module.qr_engine.scan_codes import normalize_scan_code
@@ -58,9 +57,6 @@ class InvalidScanImageRequest(frappe.ValidationError):
 _IMAGE_RENDERERS = {"barcode": render_barcode_png, "qr": render_qr_png}
 
 
-SCAN_IMAGE_PATH = "/api/method/asn_module.qr_engine.generate.scan_image"
-
-
 def _canonical_code(code: str | None, kind: str | None) -> str:
 	if kind not in _IMAGE_RENDERERS:
 		frappe.throw(_("Unknown image kind."), exc=InvalidScanImageRequest)
@@ -70,30 +66,21 @@ def _canonical_code(code: str | None, kind: str | None) -> str:
 	return canonical
 
 
-def _has_valid_signature(code: str | None, kind: str | None) -> bool:
-	# Checked against the raw query string, not form_dict, so no extra or merged parameter gets in.
-	request = getattr(frappe.local, "request", None)
-	query_string = getattr(request, "query_string", b"") or b""
-	if not (code and kind):
-		return False
-	return hmac.compare_digest(get_signed_params({"code": code, "kind": kind}).encode(), query_string)
+def _render(code: str | None, kind: str | None) -> bytes:
+	canonical = _canonical_code(code, kind)
+	return _IMAGE_RENDERERS[kind](canonical)
 
 
-# nosemgrep: frappe-semgrep-rules.rules.security.guest-whitelisted-method -- a Guest needs a URL signed by this site, ADR 0007
-@frappe.whitelist(allow_guest=True, methods=["GET"])
+@frappe.whitelist(methods=["GET"])
 def scan_image(code: str | None = None, kind: str | None = None) -> Response:
 	"""Draw the barcode or QR PNG for a canonical Scan Code; touches no database row."""
-	if frappe.session.user == "Guest" and not _has_valid_signature(code, kind):
-		frappe.throw(_("Log in, or use a scan image URL signed by this site."), frappe.PermissionError)
-	canonical = _canonical_code(code, kind)
 	return Response(
-		_IMAGE_RENDERERS[kind](canonical),
+		_render(code, kind),
 		mimetype="image/png",
 		headers={"Cache-Control": "private, max-age=31536000, immutable"},
 	)
 
 
-def scan_image_url(code: str | None, kind: str | None) -> str:
-	"""Jinja method: the absolute ``scan_image`` URL, signed so a PDF made without a session can load it."""
-	query = get_signed_params({"code": _canonical_code(code, kind), "kind": kind})
-	return f"{frappe.utils.get_url().rstrip('/')}{SCAN_IMAGE_PATH}?{query}"
+def scan_image_src(code: str | None, kind: str | None) -> str:
+	"""Jinja method: the same PNG as a data URI for an ``<img src>``, so no PDF renderer fetches it."""
+	return "data:image/png;base64," + base64.b64encode(_render(code, kind)).decode()

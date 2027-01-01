@@ -14,7 +14,7 @@ from asn_module.asn_module.doctype.asn.asn import (
 	get_subcontracting_order_items,
 )
 from asn_module.handlers.utils import fill_custom_fiscal_year
-from asn_module.qr_engine.generate import scan_image_url
+from asn_module.qr_engine.generate import scan_image_src
 from asn_module.qr_engine.scan_codes import normalize_scan_code
 from asn_module.templates.pages.asn_new_services import (
 	ParsedBulkRow,
@@ -220,7 +220,8 @@ def assert_print_draws_scan_images(
 	frappe.reload_doc("asn_module", "print_format", frappe.scrub(print_format))
 	html = unescape(frappe.get_print(doc.doctype, doc.name, print_format=print_format))
 	for kind in kinds:
-		test.assertIn(f'src="{scan_image_url(code, kind)}"', html)
+		test.assertIn(f'src="{scan_image_src(code, kind)}"', html)
+	test.assertNotIn("scan_image?", html)
 
 
 def make_test_asn(*, purchase_order=None, supplier=None, supplier_invoice_no=None, qty=1):
