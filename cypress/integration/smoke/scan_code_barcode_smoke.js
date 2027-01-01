@@ -65,4 +65,14 @@ context("Scan Code barcode on desk forms", () => {
 			cy.window().should("not.have.property", "crafted_code_ran");
 		});
 	});
+
+	it("refuses the image to a guest", () => {
+		cy.clearCookies();
+		cy.request({
+			url: "/api/method/asn_module.qr_engine.generate.scan_image?code=23456789ABCDEFGH&kind=barcode",
+			failOnStatusCode: false,
+		})
+			.its("status")
+			.should("eq", 403);
+	});
 });

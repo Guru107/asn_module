@@ -26,7 +26,7 @@
 
 ### E2E Tests (Cypress)
 
-- Location: `tests/e2e/specs/`
+- Location: `cypress/integration/smoke/` (runs on every PR) or `cypress/integration/nightly/`
 - Always add an E2E spec for every user-facing flow.
 - Required scenarios per feature:
   - Happy path (success)

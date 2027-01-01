@@ -51,7 +51,7 @@ The rule that every inbound document carries the code that creates its successor
 _Avoid_: manual Create buttons between scanned steps, billing a Subcontracting Receipt directly, codes on goods going out to a subcontractor
 
 **Scan Code**:
-The 16-character canonical code of a Scan Code registry row, which dispatches one action when scanned. A chained document stores the code that creates its successor; the barcode and QR are only pictures drawn from it on demand, never stored as files: by a login-only image endpoint for desk and portal pages, or embedded by a Jinja method in print formats.
+The 16-character canonical code of a Scan Code registry row, which dispatches one action when scanned. A chained document stores the code that creates its successor; the barcode and QR are only pictures drawn from it on demand, never stored as files.
 _Avoid_: barcode (the picture), QR (the picture), scan image, attachment, putaway code (retired)
 
 **Shipped Qty**:
