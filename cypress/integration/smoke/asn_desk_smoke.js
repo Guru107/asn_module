@@ -123,6 +123,26 @@ context("ASN desk", () => {
 		amount().should("eq", 500);
 	});
 
+	it("shows a Job ASN in the currency of the order's company before it is saved", () => {
+		cy.intercept("GET", "/api/method/*.get_subcontracting_order_items*", {
+			message: [
+				{ subcontracting_order_item: "line-1", item_code: "FG-1", qty: 7, rate: 10 },
+			],
+		});
+		cy.intercept("/api/method/frappe.client.get_value*", { message: { company: "USD Co" } });
+		open_new_asn();
+		cy.window().then((win) => {
+			win.locals[":Company"]["USD Co"] = { name: "USD Co", default_currency: "USD" };
+		});
+		set_line(0, "subcontracting_order", "SCO-1");
+		cy.window().its("cur_frm.doc.currency").should("eq", "USD");
+		set_line(0, "item_code", "FG-1");
+		cy.get('.grid-row[data-idx="1"] [data-fieldname="rate"]').should("contain", "$");
+		// Without an order there is no currency to show.
+		set_line(0, "subcontracting_order", "");
+		cy.window().its("cur_frm.doc.currency").should("eq", "");
+	});
+
 	it("adds no lines for a picked order and fills the order line of each picked item", () => {
 		cy.seed_context("asn_module.utils.cypress_helpers.seed_po_idx_order_context").then(
 			(ctx) => {

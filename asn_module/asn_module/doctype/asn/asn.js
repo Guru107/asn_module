@@ -199,14 +199,30 @@ function change_order(frm, cdt, cdn, order_field) {
 	set_currency(frm, row);
 }
 
+// The currency of the order's rates, as on save.
+async function order_currency(order_field, order) {
+	if (order_field === "purchase_order") {
+		const { message } = await frappe.db.get_value("Purchase Order", order, "currency");
+		return message?.currency || "";
+	}
+	// ERPNext keeps Subcontracting Order rates in company currency.
+	const { message } = await frappe.db.get_value("Subcontracting Order", order, "company");
+	return message?.company ? erpnext.get_currency(message.company) : "";
+}
+
 // A typed amount needs the order's currency before the save sets it.
 async function set_currency(frm, row) {
-	const order = row.purchase_order;
-	const { message } = order
-		? await frappe.db.get_value("Purchase Order", order, "currency")
-		: { message: {} };
-	if (row.purchase_order === order && locals[row.doctype]?.[row.name] === row) {
-		await frm.set_value("currency", message?.currency || "");
+	const order_field = order_field_of(row);
+	const order = row[order_field];
+	const currency = order ? await order_currency(order_field, order) : "";
+	// The row may have another order by now, or the form another ASN.
+	if (
+		frm.doc.name === row.parent &&
+		order_field_of(row) === order_field &&
+		row[order_field] === order &&
+		locals[row.doctype]?.[row.name] === row
+	) {
+		await frm.set_value("currency", currency);
 		frm.refresh_field("items");
 	}
 }
@@ -269,7 +285,7 @@ function prefill_invoice_amount(frm) {
 			frm.__unticked_itself = true;
 			// The amount was for other rows.
 			frm.set_value("calculated_amount", 0);
-			set_invoice_amount(frm, 0, frm.doc.currency || "");
+			frm.set_value("supplier_invoice_amount", 0);
 		}
 		return;
 	}
