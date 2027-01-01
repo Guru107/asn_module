@@ -7,6 +7,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.5.0] - 2027-01-01
+
+### Added
+
+- An ASN has a **Calculated Amount** checkbox, ticked by default. While it is ticked, Supplier Invoice Amount is read-only and is calculated from each line's quantity and rate plus the Purchase Order's taxes, whether the ASN is saved from the desk, the portal, bulk upload or the API. Untick it to type the amount. A Job ASN, or one with no line rate, unticks it by itself, and a saved untick stays unticked.
+- Submitting an ASN whose typed Supplier Invoice Amount differs from the calculated amount asks first, and the question shows both amounts.
+- Print formats can show a Scan Code image with `{{ scan_image_src(code, kind) }}`, where kind is `barcode` or `qr`. The image is put in the page itself, so it shows in every PDF.
+
+### Fixed
+
+- The ASN Scan Codes, Gate Pass Scan Code, Purchase Receipt Scan Code and Subcontracting Receipt Scan Code print formats show their images in PDFs made by Frappe 16's Chrome and PlutoPrint generators, and in emailed, shared and background-job PDFs. The images were missing from the Chrome and PlutoPrint PDFs before.
+- On a new desk ASN with a Subcontracting Order, rates and Supplier Invoice Amount show the currency of the order's company as soon as the order is picked. Until the first save they showed the site's default currency.
+
+### Security
+
+- Scan Code barcodes and QR codes can no longer be drawn by someone who isn't logged in: the `scan_image` endpoint refuses guests. Logged-in users, including suppliers on the portal, still see them on desk forms and the ASN portal page. The endpoint no longer has a rate limit. A print format that links to `scan_image` itself loses its image in emailed, shared and Chrome or PlutoPrint PDFs: change it to use `scan_image_src`.
+
 ## [1.4.0] - 2026-12-29
 
 ### Added
@@ -158,7 +175,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Scan actions: QR and 16-character plain scan codes dispatch role-gated actions and write a Scan Log. Scanning a used code reopens the document it created.
 - Scan handlers for Purchase Receipt, Quality Inspection, stock transfer, purchase return, and subcontracting dispatch and receipt.
 
-[Unreleased]: https://github.com/Guru107/asn_module/compare/v1.4.0...HEAD
+[Unreleased]: https://github.com/Guru107/asn_module/compare/v1.5.0...HEAD
+[1.5.0]: https://github.com/Guru107/asn_module/compare/v1.4.0...v1.5.0
 [1.4.0]: https://github.com/Guru107/asn_module/compare/v1.3.0...v1.4.0
 [1.3.0]: https://github.com/Guru107/asn_module/compare/v1.2.0...v1.3.0
 [1.2.0]: https://github.com/Guru107/asn_module/compare/v1.1.2...v1.2.0
